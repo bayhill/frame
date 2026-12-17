@@ -1,7 +1,7 @@
 """Engineer B: automated acceptance checks 1-11 from SPEC 9.2, plus 12-16 for later features.
 python3 test/b_accept.py [--query stub] [--quick]
 """
-import argparse, base64, io, os, re, time
+import argparse, base64, io, os, re, sys, time
 from playwright.sync_api import sync_playwright
 from PIL import Image
 
@@ -300,4 +300,6 @@ with sync_playwright() as p:
     print('errors:', errs[:5])
     b.close()
 
-print(f"{sum(1 for _, ok in results if ok)}/{len(results)} passed")
+passed = sum(1 for _, ok in results if ok)
+print(f"{passed}/{len(results)} passed")
+sys.exit(0 if results and passed == len(results) else 1)
