@@ -1,13 +1,12 @@
 // Compositing, size guard, PNG download and clipboard (SPEC 8).
 import { drawShadow } from './stage.js';
 import { GRADIENTS } from './views.js';
+import { capArea } from './screen.js';
 
 let ctxRef = null; // { stage, getState, toast, showSaveModal }
 
 export const EXPORT_FAILED = 'Export failed. Try a smaller size.';
 const COPY_UNAVAILABLE = 'Copy is not available here. Use Download instead.';
-// 2D canvas area limit on iOS and iPadOS Safari (4096 x 4096).
-const TOUCH_AREA_CAP = 16777216;
 
 export function initExport(ref) {
   ctxRef = ref;
@@ -22,21 +21,10 @@ export function exportLimit() {
   return limit;
 }
 
-/** Longest-edge limit everywhere, plus an area cap on touch devices (iPadOS canvas budget). */
 export function guardSize(w, h) {
-  const limit = exportLimit();
-  let k = Math.min(1, limit / Math.max(w, h));
-  if (navigator.maxTouchPoints > 0) {
-    const area = w * h * k * k;
-    if (area > TOUCH_AREA_CAP) k *= Math.sqrt(TOUCH_AREA_CAP / area);
-  }
-  if (k >= 1) return { w, h, reduced: false };
-  let gw = Math.max(1, Math.floor(w * k)), gh = Math.max(1, Math.floor(h * k));
-  // Flooring can leave the area a pixel row over the cap; trim the long side if so.
-  if (navigator.maxTouchPoints > 0) {
-    while (gw * gh > TOUCH_AREA_CAP) { if (gw >= gh) gw--; else gh--; }
-  }
-  return { w: gw, h: gh, reduced: true };
+  const k = Math.min(1, exportLimit() / Math.max(w, h));
+  const g = capArea(Math.max(1, Math.floor(w * k)), Math.max(1, Math.floor(h * k)));
+  return { ...g, reduced: g.w !== w || g.h !== h };
 }
 
 function fillBackground(ctx, w, h, bg) {

@@ -4,6 +4,18 @@ import { drawStatusBar } from './demo.js';
 
 export const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
+export const touchOnly = navigator.maxTouchPoints > 0 && !(window.matchMedia && window.matchMedia('(any-pointer: fine)').matches);
+const appleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const CANVAS_AREA_CAP = appleTouch || touchOnly ? 16777216 : Infinity;
+
+export function capArea(w, h) {
+  if (w * h <= CANVAS_AREA_CAP) return { w, h };
+  const k = Math.sqrt(CANVAS_AREA_CAP / (w * h));
+  let cw = Math.max(1, Math.floor(w * k)), ch = Math.max(1, Math.floor(h * k));
+  while (cw * ch > CANVAS_AREA_CAP) { if (cw >= ch) cw--; else ch--; }
+  return { w: cw, h: ch };
+}
+
 /** Logical (upright, as the viewer sees it) target size for a device and orientation. */
 export function logicalSize(device, orientation) {
   const { w, h } = device.screen.px;

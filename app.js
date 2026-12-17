@@ -3,7 +3,7 @@ import { Stage } from './stage.js';
 import {
   VIEW_ORDER, VIEW_LABELS, PRESET_IDS, SHADOWS, FORMATS, GRADIENTS, SOLID_PRESETS, AUTO_LONG_EDGE, ORBIT_LIMITS, viewParams
 } from './views.js';
-import { composeScreenCanvas, findStatusBar, makeScreenTexture, decodeImage, thumbnail, logicalSize, screenAspect, notchStrip, ACCEPTED_TYPES } from './screen.js';
+import { composeScreenCanvas, findStatusBar, makeScreenTexture, decodeImage, thumbnail, logicalSize, screenAspect, notchStrip, touchOnly, ACCEPTED_TYPES } from './screen.js';
 import { makeDemoCanvas, demoKindFor } from './demo.js';
 import * as exporter from './export.js';
 
@@ -59,7 +59,6 @@ const el = {
 const isMac = /Mac|iPhone|iPad/.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent);
 el.pasteKey.textContent = isMac ? 'Cmd+V' : 'Ctrl+V';
 // Touch-only devices: no keyboard paste and no right-click.
-const touchOnly = navigator.maxTouchPoints > 0 && !(window.matchMedia && window.matchMedia('(any-pointer: fine)').matches);
 if (touchOnly) {
   el.pasteHint.hidden = true;
   el.saveHint.textContent = 'If the download does not start, press and hold the image to save it.';
