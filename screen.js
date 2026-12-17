@@ -1,5 +1,6 @@
 // Screenshot to screen canvas / CanvasTexture (SPEC 6.1).
 import * as THREE from 'three';
+import { drawStatusBar } from './demo.js';
 
 export const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
@@ -56,7 +57,61 @@ function edgeColour(source, sw, sh, edge) {
   }
 }
 
-export function composeScreenCanvas({ source, device, orientation, fit = 'fill', maxTextureSize = 8192 }) {
+/**
+ * Find the status bar of a portrait phone screenshot: one short band of glyphs at the left and right,
+ * nothing in the middle, on a flat colour, with clear space under it. Returns null when unsure, so a
+ * photo, a gradient or an app header is never painted over.
+ * Result: { top, bottom } as fractions of the image height, bg (CSS colour), ink ('#000000' | '#FFFFFF').
+ */
+export function findStatusBar(source) {
+  const { sw, sh } = sourceSize(source);
+  if (!(sh > sw * 1.8)) return null;
+  try {
+    const k = Math.min(1, 1600 / sw);
+    const w = Math.round(sw * k), full = sh * k, h = Math.round(full * 0.085);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(source, 0, 0, sw, h / k, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data;
+    c.width = c.height = 0;
+    const mid = (w >> 1) * 4;
+    const bg = [d[mid], d[mid + 1], d[mid + 2]];
+    if (d[mid + 3] < 250) return null;
+    const off = (i) => Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2]));
+    const gap = Math.max(3, Math.round(full * 0.004));
+    let top = -1, bottom = -1, left = 0, right = 0, lum = 0, inkN = 0;
+    for (let y = 0; y < h; y++) {
+      let n = 0;
+      for (let px = 0; px < w; px++) {
+        const i = (y * w + px) * 4;
+        if (off(i) <= 12) continue;
+        const u = px / w;
+        if (u > 0.36 && u < 0.64) return bottom >= 0 && y - bottom > gap ? done() : null;
+        n++;
+        if (u <= 0.36) left++; else right++;
+        if (off(i) > 60) { lum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; inkN++; }
+      }
+      if (n) { if (bottom >= 0 && y - bottom > gap) return done(); if (top < 0) top = y; bottom = y; }
+    }
+    return bottom >= 0 && h - 1 - bottom > gap ? done() : null;
+
+    function done() {
+      const height = (bottom - top + 1) / full;
+      if (top < 2 || !left || !right || !inkN || height < 0.006 || height > 0.032) return null;
+      const bgLum = 0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2];
+      return {
+        top: top / full, bottom: (bottom + 1) / full, bg: `rgb(${bg.join(',')})`,
+        ink: lum / inkN > bgLum ? '#FFFFFF' : '#000000'
+      };
+    }
+  } catch (e) {
+    return null;
+  }
+}
+
+/** statusBar: a findStatusBar() result to replace with a clean 9:41 bar, or null to leave the image untouched. */
+export function composeScreenCanvas({ source, device, orientation, fit = 'fill', maxTextureSize = 8192, statusBar = null }) {
   const { lw, lh } = logicalSize(device, orientation);
   const rotate = lw !== device.screen.px.w; // landscape on a portrait-native device
   const { sw, sh } = sourceSize(source);
@@ -104,6 +159,16 @@ export function composeScreenCanvas({ source, device, orientation, fit = 'fill',
     const s = Math.max(cw / sw, ch / sh);
     const dw = sw * s, dh = sh * s;
     ctx.drawImage(source, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+  }
+
+  if (statusBar && !rotate) {
+    const s = fit === 'fit' ? Math.min(cw / sw, ch / sh) : Math.max(cw / sw, ch / sh);
+    const dh = sh * s, oy = (ch - dh) / 2, unit = cw / 100;
+    const y1 = oy + statusBar.bottom * dh;
+    ctx.fillStyle = statusBar.bg;
+    ctx.fillRect(0, 0, cw, Math.ceil(y1) + 1);
+    const cy = oy + (statusBar.top + statusBar.bottom) / 2 * dh;
+    drawStatusBar(ctx, cw, Math.max(cy, 3 * unit), unit, device.id === 'android' ? 'android' : 'iphone', { color: statusBar.ink, level: 1 });
   }
 
   return { canvas, mismatch: Math.abs(imageAspect / sAspect - 1), imageAspect, screenAspect: sAspect };

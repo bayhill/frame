@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { STUDIO } from './views.js';
 
 const PI = Math.PI;
 const DEG = PI / 180;
@@ -219,20 +220,80 @@ function makeBackGlass(color, roughness, clearcoat) {
   return new THREE.MeshPhysicalMaterial({ color, metalness: 0, roughness, clearcoat, clearcoatRoughness: 0.45 });
 }
 
-function makeGlareTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 256, 256);
-  g.addColorStop(0.0, 'rgba(255,255,255,0.22)');
-  g.addColorStop(0.38, 'rgba(255,255,255,0.09)');
-  g.addColorStop(0.42, 'rgba(255,255,255,0)');
-  g.addColorStop(1.0, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 256, 256);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+// ---------------------------------------------------------------------------
+// Screen glare: the cover glass mirrors the studio. Every glass material (screen, black border,
+// island or notch) adds the reflected light cards to its own colour in linear light, so glare lifts
+// dark content, barely shows on white, never changes alpha, and slides as the camera orbits.
+// With uGlare at 0 the added code is skipped and pixels are unchanged.
+// ---------------------------------------------------------------------------
+const GLASS_CARDS = [...STUDIO.cards.filter((c) => c.glass !== 0), ...STUDIO.panels];
+
+function makeGlassUniforms() {
+  const dir = [], right = [], up = [], shape = [], light = [];
+  for (const c of GLASS_CARDS) {
+    const az = c.az * DEG, el = c.el * DEG;
+    const d = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+    const r = new THREE.Vector3(0, 1, 0).cross(d).normalize().applyAxisAngle(d, (c.roll || 0) * DEG);
+    dir.push(d); right.push(r); up.push(new THREE.Vector3().crossVectors(d, r));
+    shape.push(new THREE.Vector2(c.w / c.dist / 2, c.h / c.dist / 2)); // half extents as tangents
+    light.push(new THREE.Vector2(...c.grad).multiplyScalar(c.I * (c.glass ?? 1) * STUDIO.intensity));
+  }
+  return { uGlare: { value: 0 }, uStudioAz: { value: 0 }, uCardDir: { value: dir }, uCardRight: { value: right },
+    uCardUp: { value: up }, uCardShape: { value: shape }, uCardLight: { value: light } };
+}
+
+const GLASS_VERTEX = `
+varying vec3 vGlassPos;
+varying vec3 vGlassNormal;
+`;
+const GLASS_FRAGMENT = `
+#define GLASS_CARDS ${GLASS_CARDS.length}
+varying vec3 vGlassPos;
+varying vec3 vGlassNormal;
+uniform float uGlare;
+uniform float uStudioAz;
+uniform vec3 uCardDir[GLASS_CARDS];
+uniform vec3 uCardRight[GLASS_CARDS];
+uniform vec3 uCardUp[GLASS_CARDS];
+uniform vec2 uCardShape[GLASS_CARDS];
+uniform vec2 uCardLight[GLASS_CARDS];
+float glassReflection() {
+  vec3 v = normalize(cameraPosition - vGlassPos);
+  vec3 n = normalize(vGlassNormal);
+  float c = dot(n, v);
+  if (c <= 0.0) return 0.0;
+  vec3 r = reflect(-v, n);
+  float ca = cos(uStudioAz), sa = sin(uStudioAz);
+  r = vec3(ca * r.x - sa * r.z, r.y, sa * r.x + ca * r.z); // into the studio, which turns with the camera
+  float sum = 0.0;
+  for (int i = 0; i < GLASS_CARDS; i++) {
+    float d = dot(r, uCardDir[i]);
+    if (d <= 0.05) continue;
+    vec2 p = vec2(dot(r, uCardRight[i]), dot(r, uCardUp[i])) / d;
+    vec2 e = smoothstep(vec2(-0.012), vec2(0.012), uCardShape[i] - abs(p));
+    sum += e.x * e.y * mix(uCardLight[i].x, uCardLight[i].y, clamp(p.y / uCardShape[i].y * 0.5 + 0.5, 0.0, 1.0));
+  }
+  return sum * (0.04 + 0.96 * pow(1.0 - c, 5.0)); // Fresnel, glass in air
+}
+`;
+
+/** Make a mesh's material mirror the studio when glare is on. */
+function addGlass(ctx, mesh) {
+  const u = ctx.glass;
+  mesh.onBeforeRender = (renderer, scene) => { u.uStudioAz.value = scene.environmentRotation.y; };
+  mesh.material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${GLASS_VERTEX}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vGlassPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vGlassNormal = mat3(modelMatrix) * normal;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${GLASS_FRAGMENT}`)
+      .replace('#include <colorspace_fragment>', `if (uGlare > 0.0) gl_FragColor.rgb += uGlare * glassReflection();
+        #include <colorspace_fragment>`);
+  };
+  return mesh;
 }
 
 // ---------------------------------------------------------------------------
@@ -245,8 +306,7 @@ function makeContext(meta, opts) {
     inner: new THREE.Group(),
     textures: [],
     screenMat: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false }),
-    glareMat: null,
-    glareMeshes: [],
+    glass: makeGlassUniforms(),
     screenMesh: null,
     add(geo, mat, parent = ctx.inner, name = '') {
       const m = new THREE.Mesh(geo, mat);
@@ -255,24 +315,16 @@ function makeContext(meta, opts) {
       return m;
     }
   };
-  const glareTex = makeGlareTexture();
-  ctx.textures.push(glareTex);
-  ctx.glareMat = new THREE.MeshBasicMaterial({ map: glareTex, transparent: true, blending: THREE.AdditiveBlending,
-    depthWrite: false, toneMapped: false, fog: false });
   return ctx;
 }
 
-// Screen + glare overlay sharing one geometry. z is the screen plane; glare sits +0.05 above it.
+// z is the screen plane.
 function addScreen(ctx, w, h, r, x, y, z, parent = ctx.inner) {
   const geo = rectGeometry(w, h, r, 24);
   const screen = ctx.add(geo, ctx.screenMat, parent, 'screen');
   screen.position.set(x, y, z);
-  const glare = ctx.add(geo, ctx.glareMat, parent, 'glare');
-  glare.position.set(x, y, z + 0.05);
-  glare.visible = false;
-  glare.renderOrder = 2;
+  addGlass(ctx, screen);
   ctx.screenMesh = screen;
-  ctx.glareMeshes.push(glare);
   return screen;
 }
 
@@ -361,6 +413,7 @@ function buildIphone(ctx) {
 
   const island = ctx.add(rectGeometry(20.7, 6.1, 3.05, 24), pureBlack, ctx.inner, 'island');
   island.position.set(0, 67.35, hz + 0.08);
+  addGlass(ctx, front); addGlass(ctx, island);
   const glint = ctx.add(discGeometry(1.1, 40), makeBasic('#0B0D18'), ctx.inner);
   glint.position.set(6.3, 67.35, hz + 0.085);
 
@@ -463,6 +516,7 @@ function buildAndroid(ctx) {
 
   const punch = ctx.add(discGeometry(1.7, 48), pureBlack, ctx.inner, 'punch-hole');
   punch.position.set(0, 67.75, hz + 0.08);
+  addGlass(ctx, front); addGlass(ctx, punch);
   ctx.add(discGeometry(0.6, 32), makeBasic('#10131C')).position.set(0, 67.75, hz + 0.085);
 
   const bg = rectGeometry(68.0, 145.7, 8.0, 32); bg.rotateY(PI);
@@ -520,6 +574,7 @@ function buildIpad(ctx) {
   const front = ctx.add(rectGeometry(176.3, 248.5, 11.4, 32), blackGlass, ctx.inner, 'front-glass');
   front.position.z = hz + 0.02;
   addScreen(ctx, 160.5, 232.8, 3.5, 0, 0, hz + 0.05);
+  addGlass(ctx, front);
   ctx.add(discGeometry(0.8, 32), makeBasic('#0B0D18'), ctx.inner, 'front-camera').position.set(84.2, 0, hz + 0.08);
 
   // Rear camera plateau, 8 mm in from the top-left corner seen from behind (+X)
@@ -715,9 +770,10 @@ function buildMacbook(ctx) {
   const glassTop = LH / 2 + 215.4 / 2;
   const sTop = glassTop - 4.2;
   addScreen(ctx, 302.4, 196.4, [2.6, 2.6, 0, 0], 0, sTop - 196.4 / 2, lz + 0.05, lid);
-  const notch = ctx.add(rectGeometry(37.0, 6.7, [0, 0, 1.6, 1.6], 16), pureBlack, lid, 'notch');
+  const notch = ctx.add(rectGeometry(37.0, 6.7, [0, 0, 1.6, 1.6], 16), makePureBlack(), lid, 'notch');
   const ny = sTop + 0.3 - 6.7 / 2;
   notch.position.set(0, ny, lz + 0.08);
+  addGlass(ctx, glass); addGlass(ctx, notch);
   ctx.add(discGeometry(0.9, 32), makeBasic('#0B0D18'), lid).position.set(0, ny, lz + 0.085);
 
   ctx.lid = lid;
@@ -925,7 +981,7 @@ export function buildDevice(id, opts = {}) {
     screenMesh: ctx.screenMesh,
     setScreenTexture,
     setColor,
-    setGlare(on) { for (const m of ctx.glareMeshes) m.visible = !!on; },
+    setGlare(on) { ctx.glass.uGlare.value = on ? 1 : 0; },
     framePoints,
     boundsSize,
     groundShadow,

@@ -64,14 +64,14 @@ function chevron(ctx, x, y, size, color, lw) {
   ctx.stroke();
 }
 
-function battery(ctx, x, y, s, color) {
+function battery(ctx, x, y, s, color, level = 0.8) {
   // x,y = right edge, vertical centre
   const w = 6.2 * s, h = 2.9 * s;
   strokeRR(ctx, x - w - 0.5 * s, y - h / 2, w, h, 0.9 * s, color, 0.28 * s);
   ctx.globalAlpha = 0.45;
   fillRR(ctx, x - 0.45 * s, y - 0.55 * s, 0.4 * s, 1.1 * s, 0.2 * s, color);
   ctx.globalAlpha = 1;
-  fillRR(ctx, x - w - 0.5 * s + 0.5 * s, y - h / 2 + 0.5 * s, (w - 1.0 * s) * 0.8, h - 1.0 * s, 0.5 * s, color);
+  fillRR(ctx, x - w - 0.5 * s + 0.5 * s, y - h / 2 + 0.5 * s, (w - 1.0 * s) * level, h - 1.0 * s, 0.5 * s, color);
 }
 
 function signal(ctx, x, y, s, color) {
@@ -155,6 +155,16 @@ function tabIcon(ctx, kind, cx, cy, size, color) {
   }
 }
 
+/** Portrait phone status bar: 9:41, signal, wifi, battery. cy = vertical centre, s = W / 100. */
+export function drawStatusBar(ctx, W, cy, s, kind, { color = C.text, level = 0.8 } = {}) {
+  const m = 5.5 * s;
+  const android = kind === 'android';
+  text(ctx, '9:41', android ? m : 14 * s, cy + 1.4 * s, 3.9 * s, { weight: 600, align: android ? 'left' : 'center', color });
+  battery(ctx, W - m + 0.2 * s, cy, s, color, level);
+  wifi(ctx, W - m - 10.2 * s, cy + 1.4 * s, s, color);
+  signal(ctx, W - m - 13.8 * s, cy + 1.45 * s, s, color);
+}
+
 // ---------- phone portrait ----------
 function phonePortrait(ctx, W, H, s, kind) {
   ctx.fillStyle = C.bg;
@@ -162,12 +172,7 @@ function phonePortrait(ctx, W, H, s, kind) {
   const m = 5.5 * s;
 
   // Status bar
-  const sbY = kind === 'android' ? 5.2 * s : 6.9 * s;
-  const timeX = kind === 'android' ? m : 14 * s;
-  text(ctx, '9:41', timeX, sbY + 1.4 * s, 3.9 * s, { weight: 600, align: kind === 'android' ? 'left' : 'center' });
-  battery(ctx, W - m + 0.2 * s, sbY, s, C.text);
-  wifi(ctx, W - m - 10.2 * s, sbY + 1.4 * s, s, C.text);
-  signal(ctx, W - m - 13.8 * s, sbY + 1.45 * s, s, C.text);
+  drawStatusBar(ctx, W, kind === 'android' ? 5.2 * s : 6.9 * s, s, kind);
 
   // Header
   let y = 20 * s;

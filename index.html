@@ -257,6 +257,9 @@ input[type=range]:disabled { opacity: 0.45; }
   max-width: calc(100vw - 32px); text-align: center;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.show.has-action { pointer-events: auto; }
+.toast button { margin-left: 12px; padding: 0; border: 0; background: none; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.toast button:focus-visible { outline-color: currentColor; }
 .modal { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; background: rgba(15,16,18,0.45); padding: 24px; }
 .modal-card { background: var(--panel); border-radius: 14px; padding: 18px; width: min(640px, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 14px; border: 1px solid var(--line); overflow: auto; }
 .modal-card img { max-width: 100%; max-height: min(52vh, 480px); min-height: 0; object-fit: contain; border-radius: 8px; align-self: center; border: 1px solid var(--line);
@@ -370,7 +373,8 @@ input[type=range]:disabled { opacity: 0.45; }
             <button type="button" data-fit="fill">Fill</button>
             <button type="button" data-fit="fit">Fit</button>
           </div>
-          <label class="check"><input type="checkbox" id="glare"><span><b>Screen glare</b><small>Adds a soft highlight. Leave off for exact colours.</small></span></label>
+          <label class="check"><input type="checkbox" id="glare"><span><b>Screen glare</b><small>Mirrors the studio lights as you turn the device. Leave off for exact colours.</small></span></label>
+          <label class="check" id="cleanRow" hidden><input type="checkbox" id="cleanBar"><span><b>Clean status bar</b><small>Shows 9:41, full signal and a full battery.</small></span></label>
         </div>
       </section>
 

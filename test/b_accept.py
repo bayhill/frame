@@ -1,4 +1,4 @@
-"""Engineer B: automated acceptance checks 1-11 from SPEC 9.2.
+"""Engineer B: automated acceptance checks 1-11 from SPEC 9.2, plus 12-14 for later features.
 python3 test/b_accept.py [--query stub] [--quick]
 """
 import argparse, base64, io, os, re, time
@@ -203,6 +203,62 @@ with sync_playwright() as p:
     check('11 solid bg', all(c == (0x2F, 0x5D, 0x7C, 255) for c in cs), cs)
     ev("__mockup.setBackground('transparent')")
     ev('__mockup.setShadow(true, 1)')
+
+    # 12 a dropped screenshot moves to the device it fits, and Undo puts the old one back
+    def add_file(w, h, bars=False):
+        im = Image.new('RGB', (w, h), '#FFFFFF')
+        u = w / 100
+        if bars:  # a status bar (time left, icons right), then content
+            for x0, x1 in [(11, 18), (78, 82), (88, 92)]:
+                im.paste('#000000', (int(x0 * u), int(6.8 * u), int(x1 * u), int(9.6 * u)))
+            im.paste('#C8553D', (int(5 * u), int(24 * u), int(95 * u), int(60 * u)))
+        buf = io.BytesIO(); im.save(buf, 'PNG')
+        name = f'{w}x{h}.png'
+        pg.set_input_files('#fileInput', {'name': name, 'mimeType': 'image/png', 'buffer': buf.getvalue()})
+        pg.wait_for_function('n => { const i = __mockup.getState().image; return i && i.name === n; }', arg=name)
+        pg.wait_for_timeout(600)
+    bad = []
+    for start, size, want in [('iphone', (3024, 1964), 'macbook'), ('ipad', (1179, 2556), 'iphone'),
+                              ('ipad', (1080, 2400), 'android'), ('iphone', (2064, 2752), 'ipad'), ('iphone', (1000, 1000), 'iphone')]:
+        ev('__mockup.clearImage()'); ev(f'__mockup.setDevice("{start}")')
+        add_file(*size)
+        got = ev('__mockup.getState().deviceId')
+        if got != want:
+            bad.append((start, size, got))
+    ev('__mockup.clearImage()'); ev('__mockup.setDevice("iphone")'); ev('__mockup.setColor("desert")'); ev('__mockup.setView("hero")')
+    add_file(3024, 1964)
+    pg.click('#toast button'); pg.wait_for_timeout(600)
+    st = ev('__mockup.getState()')
+    if (st['deviceId'], st['colorId'], st['viewId']) != ('iphone', 'desert', 'hero'):
+        bad.append(('undo', st['deviceId'], st['colorId'], st['viewId']))
+    check('12 moves to the fitting device, undo', not bad, bad)
+
+    # 13 clean status bar: only the top strip changes, and off is the untouched image
+    from PIL import ImageChops
+    ev('__mockup.clearImage()'); ev('__mockup.setDevice("iphone")'); ev('__mockup.setView("front")'); ev('__mockup.setShadow(false)')
+    add_file(1206, 2622, bars=True)
+    shot = lambda: img(ev('__mockup.renderToDataURL(700,1400)'))
+    offered = ev('__mockup.getState().canCleanBar')
+    off = shot(); ev('__mockup.setCleanBar(true)'); on = shot(); ev('__mockup.setCleanBar(false)'); off2 = shot()
+    bb = ImageChops.difference(off.convert('RGB'), on.convert('RGB')).getbbox()
+    url = pg.evaluate(f'({FLAT})("#C8553D", 1206, 2622)')
+    ev(f'__mockup.loadImageFromURL("{url}")')
+    check('13 clean status bar', offered and off.tobytes() == off2.tobytes() and bool(bb) and bb[3] < 1400 * 0.17
+          and not ev('__mockup.getState().canCleanBar'), (offered, bb))
+
+    # 14 glare mirrors the studio: it moves with the camera, and off is the untouched image
+    url = pg.evaluate(f'({FLAT})("#14161B", 1206, 2622)')
+    ev(f'__mockup.loadImageFromURL("{url}")')
+    def glare_map(az):
+        ev(f'__mockup.setOrbit({az}, 6)'); ev('__mockup.setGlare(false)'); a0 = shot()
+        ev('__mockup.setGlare(true)'); g = shot(); ev('__mockup.setGlare(false)')
+        same = a0.tobytes() == shot().tobytes()
+        d = ImageChops.difference(a0.convert('RGB'), g.convert('RGB')).convert('L')
+        lit = d.point(lambda v: 255 if v > 24 else 0).resize((70, 140))
+        return same, sum(lit.histogram()[128:]), g.getchannel('A').tobytes() == a0.getchannel('A').tobytes()
+    g = [glare_map(az) for az in (0, -28, 28)]
+    check('14 glare follows the camera', all(s and al for s, _, al in g) and g[1][1] > 1.5 * max(1, g[0][1]) and g[2][1] > 1.5 * max(1, g[0][1]), g)
+    ev('__mockup.clearImage()'); ev('__mockup.setShadow(true, 1)')
     print('errors:', errs[:5])
     b.close()
 

@@ -3,7 +3,7 @@ import { Stage } from './stage.js';
 import {
   VIEW_ORDER, VIEW_LABELS, PRESET_IDS, SHADOWS, FORMATS, GRADIENTS, SOLID_PRESETS, AUTO_LONG_EDGE, viewParams
 } from './views.js';
-import { composeScreenCanvas, makeScreenTexture, decodeImage, logicalSize, screenAspect, ACCEPTED_TYPES } from './screen.js';
+import { composeScreenCanvas, findStatusBar, makeScreenTexture, decodeImage, logicalSize, screenAspect, ACCEPTED_TYPES } from './screen.js';
 import { makeDemoCanvas, demoKindFor } from './demo.js';
 import * as exporter from './export.js';
 
@@ -44,7 +44,7 @@ const el = {
   devices: $('devices'), swatches: $('swatches'), colourName: $('colourName'),
   secAddress: $('secAddress'), urlInput: $('urlInput'),
   views: $('views'), resetView: $('resetView'), orient: $('orient'),
-  fitSeg: $('fitSeg'), glare: $('glare'),
+  fitSeg: $('fitSeg'), glare: $('glare'), cleanRow: $('cleanRow'), cleanBar: $('cleanBar'),
   bgSeg: $('bgSeg'), solidRow: $('solidRow'), bgColor: $('bgColor'), solidSwatches: $('solidSwatches'), gradients: $('gradients'),
   shadowOn: $('shadowOn'), shadowStrength: $('shadowStrength'), shadowOut: $('shadowOut'),
   format: $('format'), padding: $('padding'), paddingOut: $('paddingOut'),
@@ -68,12 +68,39 @@ if (touchOnly) {
 // Toast
 // ---------------------------------------------------------------------------
 let toastTimer = 0;
-function toast(msg) {
-  el.toast.textContent = msg;
-  el.toast.classList.add('show');
+let toastAction = null; // { label, run } while a toast with a button is showing
+function hideToast() {
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.toast.classList.remove('show'), 2600);
+  toastAction = null;
+  el.toast.classList.remove('show', 'has-action');
 }
+function armToast() {
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, toastAction ? 8000 : 2600);
+}
+function runToastAction() {
+  const a = toastAction;
+  hideToast();
+  if (a) a.run();
+}
+/** action: optional { label, run }. Gives the toast a button and a longer life; Cmd/Ctrl+Z also runs it. */
+function toast(msg, action = null) {
+  el.toast.textContent = msg;
+  toastAction = action;
+  el.toast.classList.toggle('has-action', !!action);
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = action.label;
+    b.addEventListener('click', runToastAction);
+    el.toast.appendChild(b);
+  }
+  el.toast.classList.add('show');
+  armToast();
+}
+// Do not time out under the pointer or while the button has focus.
+for (const t of ['pointerenter', 'focusin']) el.toast.addEventListener(t, () => clearTimeout(toastTimer));
+for (const t of ['pointerleave', 'focusout']) el.toast.addEventListener(t, () => { if (toastAction) armToast(); });
 
 // ---------------------------------------------------------------------------
 // State
@@ -81,7 +108,7 @@ function toast(msg) {
 const STORAGE_KEY = 'frame.v1';
 const defaults = () => ({
   deviceId: 'iphone', colorId: DEVICES.iphone.defaultColor, viewId: 'tilt-left', orientation: 'portrait',
-  fit: 'fill', glare: false,
+  fit: 'fill', glare: false, cleanBar: false,
   background: { type: 'transparent', color: '#F4F3F0', gradientId: 'mist' },
   shadow: { on: true, intensity: 1 }, format: 'auto', scale: 2, padding: 0.10, urlText: 'yourproduct.com',
   image: null
@@ -102,6 +129,7 @@ function loadPersisted() {
     if (p.orientation === 'portrait' || p.orientation === 'landscape') s.orientation = p.orientation;
     if (p.fit === 'fill' || p.fit === 'fit') s.fit = p.fit;
     s.glare = !!p.glare;
+    s.cleanBar = p.cleanBar === true;
     if (p.background && ['transparent', 'solid', 'gradient'].includes(p.background.type)) {
       s.background.type = p.background.type;
       if (typeof p.background.color === 'string' && /^#[0-9a-f]{6}$/i.test(p.background.color)) s.background.color = p.background.color.toUpperCase();
@@ -232,6 +260,12 @@ function demoSource(m, orientation) {
   return demoEntry.canvas;
 }
 
+/** The status bar can be cleaned: a portrait phone showing a full screenshot whose bar was found. */
+function canCleanBar() {
+  return !!(state.image && state.image.statusBar) && meta().kind === 'phone' && effOrientation() === 'portrait'
+    && Math.abs(state.image.width / state.image.height / screenAspect(meta(), 'portrait') - 1) <= 0.03;
+}
+
 function recomposeScreen() {
   if (!device) return;
   const m = meta();
@@ -239,7 +273,8 @@ function recomposeScreen() {
   if (state.image) releaseDemo();
   const source = state.image ? state.image.bitmap : demoSource(m, orientation);
   const res = composeScreenCanvas({
-    source, device: m, orientation, fit: state.fit, maxTextureSize: stage.renderer.capabilities.maxTextureSize
+    source, device: m, orientation, fit: state.fit, maxTextureSize: stage.renderer.capabilities.maxTextureSize,
+    statusBar: state.cleanBar && canCleanBar() ? state.image.statusBar : null
   });
   const tex = makeScreenTexture(res.canvas, stage.renderer);
   device.setScreenTexture(tex);
@@ -335,6 +370,7 @@ async function setState(patch, { animate = true } = {}) {
   Object.assign(state, patch);
 
   const deviceChanged = 'deviceId' in patch && patch.deviceId !== prev.deviceId;
+  if ((deviceChanged || 'image' in patch) && toastAction) hideToast(); // an older Undo no longer applies
   if (deviceChanged) {
     const m = meta();
     if (!('colorId' in patch)) state.colorId = m.defaultColor;
@@ -361,7 +397,7 @@ async function setState(patch, { animate = true } = {}) {
   } else {
     if (device && state.colorId !== prev.colorId) device.setColor(state.colorId);
     if (device && state.glare !== prev.glare) device.setGlare(!!state.glare);
-    const reTex = 'image' in patch || state.fit !== prev.fit || effOrientationOf(prev) !== effOrientation();
+    const reTex = 'image' in patch || state.fit !== prev.fit || state.cleanBar !== prev.cleanBar || effOrientationOf(prev) !== effOrientation();
     if (reTex) recomposeScreen();
     const needsRetarget = ['viewId', 'orientation', 'padding', 'format', 'image', 'shadow'].some((k) => k in patch) || reTex;
     if (needsRetarget) retarget({ animate });
@@ -379,7 +415,53 @@ function effOrientationOf(s) {
 // ---------------------------------------------------------------------------
 // Images
 // ---------------------------------------------------------------------------
-async function loadBlob(blob, name = 'Screenshot') {
+// Widths Android phones use. The two phone screens differ by 0.3% in shape, so the width tells them apart.
+const ANDROID_WIDTHS = [720, 1008, 1080, 1280, 1344, 1440];
+let devicePicked = false; // the current device was chosen by hand and no screenshot has fitted it yet
+
+/** How far apart two aspect ratios are, as a fraction: 0 is identical. */
+const aspectGap = (a, b) => Math.max(a / b, b / a) - 1;
+function deviceGap(m, aspect) {
+  const gaps = (m.supportsLandscape ? ['portrait', 'landscape'] : ['portrait']).map((o) => aspectGap(aspect, screenAspect(m, o)));
+  return Math.min(...gaps);
+}
+
+/** The device a new screenshot clearly belongs on, or null to stay put. */
+function betterDevice(w, h) {
+  const aspect = w / h;
+  if (deviceGap(meta(), aspect) <= 0.2) { devicePicked = false; return null; }
+  if (devicePicked) return null;
+  let best = null;
+  for (const id of DEVICE_ORDER) {
+    const gap = deviceGap(DEVICES[id], aspect);
+    if (gap <= 0.12 && (!best || gap < best.gap)) best = { id, gap };
+  }
+  if (!best) return null;
+  if (DEVICES[best.id].kind === 'phone') {
+    const id = ANDROID_WIDTHS.includes(Math.min(w, h)) ? 'android' : 'iphone';
+    if (DEVICES[id]) return id;
+  }
+  return best.id;
+}
+
+/** Device, colour, view and orientation as they are now; returns a function that puts them back. */
+function snapshotDevice() {
+  const { deviceId, colorId, viewId, orientation, lastPreset } = state;
+  const { az, el: elev, roll, rx, fov } = stage.targetParams();
+  return async () => {
+    devicePicked = true;
+    await setState({ deviceId, colorId, viewId, orientation });
+    if (viewId !== 'free' || state.deviceId !== deviceId) return;
+    state.lastPreset = lastPreset;
+    stage.setTarget({ ...stage.targetParams(), az, el: elev, roll, rx, fov }, { animate: false, free: true });
+    retarget({ animate: false });
+    syncUI();
+    persist();
+  };
+}
+
+/** autoDevice: move to the device the screenshot fits (drop, paste and browse only, never the test hooks). */
+async function loadBlob(blob, name = 'Screenshot', { autoDevice = false } = {}) {
   if (!blob || !ACCEPTED_TYPES.includes(blob.type)) {
     toast('That file type is not supported. Use PNG, JPG or WebP.');
     return false;
@@ -394,7 +476,17 @@ async function loadBlob(blob, name = 'Screenshot') {
   if (state.image && state.image.bitmap && state.image.bitmap.close) state.image.bitmap.close();
   if (state.image && state.image.thumb) URL.revokeObjectURL(state.image.thumb);
   const thumb = URL.createObjectURL(blob);
-  await setState({ image: { bitmap, name, width: bitmap.width, height: bitmap.height, thumb } }, { animate: true });
+  const image = { bitmap, name, width: bitmap.width, height: bitmap.height, thumb, statusBar: findStatusBar(bitmap) };
+  const moveTo = autoDevice ? betterDevice(image.width, image.height) : null;
+  if (!moveTo) {
+    await setState({ image }, { animate: true });
+    return true;
+  }
+  const undo = snapshotDevice();
+  await setState({ image, deviceId: moveTo }, { animate: true });
+  if (state.deviceId === moveTo && state.image === image) {
+    toast(`Moved to ${DEVICES[moveTo].label} to fit your screenshot.`, { label: 'Undo', run: undo });
+  }
   return true;
 }
 
@@ -414,7 +506,7 @@ el.replaceBtn.addEventListener('click', () => el.fileInput.click());
 el.removeBtn.addEventListener('click', () => clearImage());
 el.fileInput.addEventListener('change', () => {
   const f = el.fileInput.files && el.fileInput.files[0];
-  if (f) loadBlob(f, f.name);
+  if (f) loadBlob(f, f.name, { autoDevice: true });
   el.fileInput.value = '';
 });
 
@@ -439,7 +531,7 @@ window.addEventListener('drop', (e) => {
   dragDepth = 0;
   el.dropOverlay.classList.remove('show');
   const f = e.dataTransfer.files && e.dataTransfer.files[0];
-  if (f) loadBlob(f, f.name);
+  if (f) loadBlob(f, f.name, { autoDevice: true });
 });
 
 window.addEventListener('paste', (e) => {
@@ -449,7 +541,7 @@ window.addEventListener('paste', (e) => {
   e.preventDefault();
   const f = img.getAsFile();
   const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
-  loadBlob(f, f.name && f.name !== 'image.png' ? f.name : `Pasted image.${ext}`);
+  loadBlob(f, f.name && f.name !== 'image.png' ? f.name : `Pasted image.${ext}`, { autoDevice: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -473,7 +565,7 @@ function buildDeviceCards() {
     b.dataset.device = id;
     b.innerHTML = `${ICONS[id] || ICONS.browser}<span>${m.label}</span>`;
     b.querySelector('svg').setAttribute('aria-hidden', 'true');
-    b.addEventListener('click', () => { if (state.deviceId !== id) setState({ deviceId: id }); });
+    b.addEventListener('click', () => { devicePicked = true; if (state.deviceId !== id) setState({ deviceId: id }); });
     el.devices.appendChild(b);
   }
 }
@@ -571,6 +663,7 @@ function wireControls() {
     });
   }
   el.glare.addEventListener('change', () => setState({ glare: el.glare.checked }));
+  el.cleanBar.addEventListener('change', () => setState({ cleanBar: el.cleanBar.checked }));
   el.shadowOn.addEventListener('change', () => setState({ shadow: { on: el.shadowOn.checked } }));
   el.shadowStrength.addEventListener('input', () => {
     setFill(el.shadowStrength);
@@ -735,6 +828,8 @@ function syncUI() {
   pressed(el.orient, 'orient', state.orientation);
   pressed(el.fitSeg, 'fit', state.fit);
   el.glare.checked = !!state.glare;
+  el.cleanRow.hidden = !canCleanBar();
+  el.cleanBar.checked = state.cleanBar;
   syncBackground();
   el.shadowOn.checked = state.shadow.on;
   el.shadowStrength.value = Math.round(state.shadow.intensity * 100);
@@ -770,6 +865,7 @@ window.addEventListener('keydown', (e) => {
   if (!el.saveModal.hidden) return;
   if (typing) return;
   const mod = e.metaKey || e.ctrlKey;
+  if (mod && !e.shiftKey && e.key.toLowerCase() === 'z' && toastAction) { e.preventDefault(); runToastAction(); return; }
   if (mod && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); doDownload(); return; }
   if (mod && e.shiftKey && e.key.toLowerCase() === 'c') { e.preventDefault(); doCopy(); return; }
   if (mod || e.altKey) return;
@@ -841,6 +937,7 @@ window.__mockup = {
     await apply({ fit: mode });
   },
   async setGlare(on) { await apply({ glare: !!on }); },
+  async setCleanBar(on) { await apply({ cleanBar: !!on }); },
   async setShadow(on, intensity = 1) { await apply({ shadow: { on: !!on, intensity: clamp(+intensity, 0, 1.5) } }); },
   async setPadding(p) { await apply({ padding: clamp(+p, 0.04, 0.25) }); },
   async setBackground(spec) {
@@ -886,6 +983,7 @@ window.__mockup = {
     copy.frame = { w: out.w, h: out.h };
     copy.frameCount = stage.frameCount;
     copy.mismatch = mismatch;
+    copy.canCleanBar = canCleanBar();
     copy.params = stage.targetParams();
     copy.usingStub = usingStub;
     return copy;

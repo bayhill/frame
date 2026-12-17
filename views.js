@@ -1,4 +1,4 @@
-// Pure data: view presets, shadow presets, output formats, backgrounds.
+// Pure data: view presets, shadow presets, output formats, backgrounds, studio lights.
 
 export const VIEW_ORDER = ['front', 'tilt-left', 'tilt-right', 'isometric', 'hero', 'flat', 'free'];
 
@@ -77,3 +77,44 @@ export function viewParams(viewSet, viewId) {
   const set = VIEWS[viewSet] || VIEWS.slab;
   return set[viewId] || null;
 }
+
+// ---------------------------------------------------------------------------
+// Studio environment (camera-relative: rotated with the camera azimuth every render)
+// Built in the frame of a camera at +Z looking at the origin. The key light is on the
+// camera's left (-X), so the key strip is on -X and the kicker on +X.
+// ---------------------------------------------------------------------------
+export const STUDIO = {
+  // mid-grey shell; the floor is a pale sweep so downward-facing metal (lid back seen from behind,
+  // phone bottoms) is not black
+  shell: { bottom: 0.45, horizon: 0.18, top: 0.26 },
+  intensity: 1.1,
+  // az/el in degrees (az 0 = towards the camera, negative = key side, 180 = behind the device),
+  // w/h in units at distance dist, I = HDR radiance, grad = [bottom, top] multipliers.
+  // glass = how much of the card the screen glare mirrors (default 1); metal always sees all of it.
+  cards: [
+    // overhead softbox, kept above el 60 so decks seen in the presets mirror the sweep, not this
+    { name: 'softbox', az: 180, el: 78, dist: 7, w: 8, h: 4.5, I: 6.0, grad: [1, 1], glass: 0.2 },
+    // narrow strips square to the camera's sides: crisp highlight lines on bevels and corners
+    { name: 'key', az: -88, el: 8, dist: 7, w: 1.4, h: 8, I: 10.0, grad: [0.4, 1], glass: 0.12 },
+    { name: 'kicker', az: 96, el: 10, dist: 7, w: 2.0, h: 7, I: 12.0, grad: [0.4, 1], glass: 0.1 },
+    // broad rear-quarter cards: what the flat side bands of an angled slab mirror
+    { name: 'key-side', az: -130, el: 10, dist: 7, w: 4.2, h: 7, I: 2.8, grad: [0.3, 1.2], glass: 0.3 },
+    { name: 'kick-side', az: 130, el: 10, dist: 7, w: 4.2, h: 7, I: 2.8, grad: [0.3, 1.2], glass: 0.3 },
+    // rear sweep behind the device: what a laptop deck and the top edges mirror
+    { name: 'sweep', az: 180, el: 22, dist: 7, w: 9.8, h: 7, I: 0.95, grad: [0.6, 1.2], glass: 0.12 },
+    // low front fill: front-facing bevels and edges
+    { name: 'fill', az: 0, el: -16, dist: 7, w: 7, h: 2.2, I: 1.5, grad: [1, 1], glass: 0 },
+    // wide soft bounce behind the camera: metal faces turned towards the camera (an iPad or phone
+    // back, a lid seen from behind) read as their colour instead of a dark mirror. Black screen
+    // glass reflects only a few per cent of it, which the tone curve's toe keeps black.
+    { name: 'bounce', az: 0, el: 2, dist: 7, w: 22, h: 9, I: 1.25, grad: [0.8, 1.25], glass: 0.04 }
+  ],
+  // Window panels that only the screen glare mirrors, tilted so their edges fall diagonally across
+  // the screen in the presets. roll in degrees; the metal is lit without them.
+  panels: [
+    { az: -8, el: 11, dist: 7, w: 5.6, h: 2.6, roll: 30, I: 1.5, grad: [1, 0.05] },
+    { az: 53, el: 0, dist: 7, w: 5.6, h: 2.8, roll: 30, I: 1.5, grad: [1, 0.05] },
+    { az: -53, el: 0, dist: 7, w: 5.6, h: 2.8, roll: -30, I: 1.5, grad: [1, 0.05] },
+    { az: 176, el: 45, dist: 7, w: 9, h: 2.4, roll: 24, I: 1.4, grad: [1, 0.05] }
+  ]
+};

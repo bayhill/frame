@@ -2,7 +2,8 @@
 // on-demand render loop and the shadow layer (SPEC 1, 4, 5).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { SHADOWS, ORBIT_LIMITS } from './views.js';
+import { SHADOWS, ORBIT_LIMITS, STUDIO } from './views.js';
+export { STUDIO }; // test/r tunes it through this module
 
 const D2R = Math.PI / 180;
 const TWEEN_KEYS = ['az', 'el', 'roll', 'rx', 'fov', 'orientAngle', 'frameAspect', 'padding'];
@@ -260,37 +261,8 @@ function makeGroundTexture(gs, term) {
 }
 
 // ---------------------------------------------------------------------------
-// Studio environment (camera-relative: rotated with the camera azimuth every render)
-// Built in the frame of a camera at +Z looking at the origin. The key light is on the
-// camera's left (-X), so the key strip is on -X and the kicker on +X.
+// Studio environment (STUDIO in views.js), rotated with the camera azimuth every render
 // ---------------------------------------------------------------------------
-export const STUDIO = {
-  // mid-grey shell; the floor is a pale sweep so downward-facing metal (lid back seen from behind,
-  // phone bottoms) is not black
-  shell: { bottom: 0.45, horizon: 0.18, top: 0.26 },
-  intensity: 1.1,
-  // az/el in degrees (az 0 = towards the camera, negative = key side, 180 = behind the device),
-  // w/h in units at distance dist, I = HDR radiance, grad = [bottom, top] multipliers.
-  cards: [
-    // overhead softbox, kept above el 60 so decks seen in the presets mirror the sweep, not this
-    { name: 'softbox', az: 180, el: 78, dist: 7, w: 8, h: 4.5, I: 6.0, grad: [1, 1] },
-    // narrow strips square to the camera's sides: crisp highlight lines on bevels and corners
-    { name: 'key', az: -88, el: 8, dist: 7, w: 1.4, h: 8, I: 10.0, grad: [0.4, 1] },
-    { name: 'kicker', az: 96, el: 10, dist: 7, w: 2.0, h: 7, I: 12.0, grad: [0.4, 1] },
-    // broad rear-quarter cards: what the flat side bands of an angled slab mirror
-    { name: 'key-side', az: -130, el: 10, dist: 7, w: 4.2, h: 7, I: 2.8, grad: [0.3, 1.2] },
-    { name: 'kick-side', az: 130, el: 10, dist: 7, w: 4.2, h: 7, I: 2.8, grad: [0.3, 1.2] },
-    // rear sweep behind the device: what a laptop deck and the top edges mirror
-    { name: 'sweep', az: 180, el: 22, dist: 7, w: 9.8, h: 7, I: 0.95, grad: [0.6, 1.2] },
-    // low front fill: front-facing bevels and edges
-    { name: 'fill', az: 0, el: -16, dist: 7, w: 7, h: 2.2, I: 1.5, grad: [1, 1] },
-    // wide soft bounce behind the camera: metal faces turned towards the camera (an iPad or phone
-    // back, a lid seen from behind) read as their colour instead of a dark mirror. Black screen
-    // glass reflects only a few per cent of it, which the tone curve's toe keeps black.
-    { name: 'bounce', az: 0, el: 2, dist: 7, w: 22, h: 9, I: 1.25, grad: [0.8, 1.25] }
-  ]
-};
-
 function buildStudio() {
   const scene = new THREE.Scene();
   const S = STUDIO;

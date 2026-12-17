@@ -12,14 +12,14 @@ Browser tool that puts a screenshot onto a realistic 3D device (iPhone, Android,
 
 ## Files
 - `index.html`: importmap, design tokens (light/dark), sidebar, stage layers, modals, boot error handling.
-- `app.js`: state store (`setState(patch, {animate})`, persisted as `frame.v1` in localStorage), UI wiring, drag/drop/paste, shortcuts, `window.__mockup` test hooks. Loads `devices.stub.js` only with `?stub`.
-- `stage.js`: renderer, procedural studio environment (rotates with camera), framing solver, OrbitControls, tweens, drop shadow layer, MacBook ground shadow, tiled export (`renderExport`, `renderExportTiled`), context-loss handling. `?debug` exposes `window.__stage`.
-- `views.js`: view presets per device class (camera az/el/fov, padding), shadow presets, formats, backgrounds. Pure data.
-- `devices.js`: `DEVICES`, `DEVICE_ORDER`, `buildDevice(id, {colorId, screenTexture, urlText})`. Contract in SPEC.md section 2: mm units, centred at origin, screen faces +Z, UV v=1 at top.
-- `screen.js`: fill/fit, letterbox colour, landscape pre-rotation, texture resolution.
+- `app.js`: state store (`setState(patch, {animate})`, persisted as `frame.v1` in localStorage), UI wiring, drag/drop/paste, shortcuts, `window.__mockup` test hooks. Dropped, pasted or browsed screenshots move to the device they clearly fit (`betterDevice`), with Undo; the test hooks never do. Loads `devices.stub.js` only with `?stub`.
+- `stage.js`: renderer, procedural studio environment (built from `STUDIO` in `views.js`, rotates with camera), framing solver, OrbitControls, tweens, drop shadow layer, MacBook ground shadow, tiled export (`renderExport`, `renderExportTiled`), context-loss handling. `?debug` exposes `window.__stage`.
+- `views.js`: view presets per device class (camera az/el/fov, padding), shadow presets, formats, backgrounds, studio lights (`STUDIO`). Pure data.
+- `devices.js`: `DEVICES`, `DEVICE_ORDER`, `buildDevice(id, {colorId, screenTexture, urlText})`. Contract in SPEC.md section 2: mm units, centred at origin, screen faces +Z, UV v=1 at top. Screen glare is a shader patch (`addGlass`) on the screen, border and island or notch that mirrors the `STUDIO` cards plus glass-only `panels`; off adds nothing to the pixels.
+- `screen.js`: fill/fit, letterbox colour, landscape pre-rotation, texture resolution, status bar detection and cleaning (`findStatusBar`).
 - `demo.js`: built-in "Palette" demo screenshots per device.
 - `export.js`: compositing, size guards (16.7 MP on touch devices), PNG download, clipboard copy.
-- `SPEC.md`: original architecture spec (sections 4, 4.2 and the laptop rows of 5.1 are superseded by the code: studio env, two-plane ground shadow, laptop fov 12 to 16).
+- `SPEC.md`: original architecture spec (sections 4, 4.2, the glare overlay and the laptop rows of 5.1 are superseded by the code: studio env, two-plane ground shadow, reflected glare, laptop fov 12 to 16).
 - `REVIEW.md`: design/engineering review; P0 and P1 items are done, see "Open items" below for what is left.
 - `docs/renders/`: reference renders of the current state.
 
@@ -28,8 +28,8 @@ Browser tool that puts a screenshot onto a realistic 3D device (iPhone, Android,
 npm install            # installs three 0.170.0 for local tests
 npm run serve          # http://localhost:8765/index.html
 ```
-Tests use Python Playwright (`pip install playwright && python3 -m playwright install chromium`). Set `CHROME_PATH` to use a specific Chrome; otherwise Playwright's bundled Chromium is used. Start `npm run serve` first.
-- `npm test` (`test/b_accept.py`): 10 acceptance checks (load, alpha, colour accuracy, shadow, framing, landscape, aspect notice, idle, 6400 px export, solid background). Keep at 10/10.
+Tests use Python Playwright (`pip install playwright pillow && python3 -m playwright install chromium`). Set `CHROME_PATH` to use a specific Chrome; otherwise Playwright's bundled Chromium is used. Start `npm run serve` first.
+- `npm test` (`test/b_accept.py`): 13 acceptance checks (load, alpha, colour accuracy, shadow, framing, landscape, aspect notice, idle, 6400 px export, solid background, automatic device, clean status bar, glare). Keep at 13/13.
 - `npm run shots` (`test/shoot.py`): renders every device x view via `window.__mockup` into `test/out/contact.png` plus `ui.png`. Options: `--devices --views --colors --size WxH --image /path --query stub`.
 - `test/b_eval.py --vp 1280x720 --shot x.png 'js...'`: evaluate JS and screenshot.
 - `test/a/`: device-level preview page and checks. `test/r/`: rendering checks (laptop shadow, edge alpha, tiling, orbit timing, context loss).
