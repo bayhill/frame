@@ -137,9 +137,12 @@ export function composeScreenCanvas({ source, device, orientation, fit = 'fill',
   const { lw, lh } = logicalSize(device, orientation);
   const rotate = lw !== device.screen.px.w; // landscape on a portrait-native device
   const { sw, sh } = sourceSize(source);
+  const strip = notchStrip(device, sw, sh);
+  const fill = fit !== 'fit' && !strip;
+  const detail = fill ? Math.min(sw / lw, sh / lh) : Math.max(sw / lw, sh / lh);
   const cap = Math.min(8192, maxTextureSize || 8192) / Math.max(lw, lh);
-  const k = Math.max(1, Math.min(Math.max(sw / lw, sh / lh), cap));
-  const cw = Math.round(lw * k), ch = Math.round(lh * k); // logical composition size
+  const k = Math.max(1, Math.min(detail, cap));
+  const { w: cw, h: ch } = capArea(Math.round(lw * k), Math.round(lh * k));
 
   const canvas = document.createElement('canvas');
   canvas.width = rotate ? ch : cw;
@@ -156,7 +159,6 @@ export function composeScreenCanvas({ source, device, orientation, fit = 'fill',
   const imageAspect = sw / sh;
   const sAspect = lw / lh;
 
-  const strip = notchStrip(device, sw, sh);
   if (strip) {
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, cw, ch);
