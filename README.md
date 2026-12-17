@@ -11,6 +11,7 @@ Drop in a screenshot, pick a device and a view, export a high-resolution PNG of 
 - Sets: drop several screenshots, style them once and download them all as a ZIP
 - Clean status bar: 9:41, full signal and a full battery on phone screenshots
 - Screen glare that mirrors the studio lights as you turn the device
+- Keyboard orbit: focus the preview and turn the device with the arrow keys
 - Exact screen colours (no tone mapping on the screenshot)
 
 ## Run locally

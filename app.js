@@ -1,7 +1,7 @@
 // Bootstrap, state store, UI wiring and test hooks.
 import { Stage } from './stage.js';
 import {
-  VIEW_ORDER, VIEW_LABELS, PRESET_IDS, SHADOWS, FORMATS, GRADIENTS, SOLID_PRESETS, AUTO_LONG_EDGE, viewParams
+  VIEW_ORDER, VIEW_LABELS, PRESET_IDS, SHADOWS, FORMATS, GRADIENTS, SOLID_PRESETS, AUTO_LONG_EDGE, ORBIT_LIMITS, viewParams
 } from './views.js';
 import { composeScreenCanvas, findStatusBar, makeScreenTexture, decodeImage, logicalSize, screenAspect, notchStrip, ACCEPTED_TYPES } from './screen.js';
 import { makeDemoCanvas, demoKindFor } from './demo.js';
@@ -50,7 +50,7 @@ const el = {
   shadowOn: $('shadowOn'), shadowStrength: $('shadowStrength'), shadowOut: $('shadowOut'),
   format: $('format'), padding: $('padding'), paddingOut: $('paddingOut'),
   scaleSeg: $('scaleSeg'), sizeLine: $('sizeLine'), downloadBtn: $('downloadBtn'), copyBtn: $('copyBtn'),
-  dropOverlay: $('dropOverlay'), toast: $('toast'),
+  dropOverlay: $('dropOverlay'), toast: $('toast'), progress: $('progress'),
   saveModal: $('saveModal'), saveImg: $('saveImg'), saveClose: $('saveClose'), saveLink: $('saveLink'),
   saveCopy: $('saveCopy'), saveMeta: $('saveMeta'), saveHint: $('saveHint'),
   pasteKey: $('pasteKey'), pasteHint: $('pasteHint'), stageError: $('stageError')
@@ -70,10 +70,15 @@ if (touchOnly) {
 // ---------------------------------------------------------------------------
 let toastTimer = 0;
 let toastAction = null; // { label, run } while a toast with a button is showing
+const TOAST_FADE_MS = 160;
 function hideToast() {
   clearTimeout(toastTimer);
   toastAction = null;
   el.toast.classList.remove('show', 'has-action');
+  const b = el.toast.querySelector('button');
+  if (!b) return;
+  if (document.activeElement === b) focusScreenshot();
+  setTimeout(() => b.remove(), TOAST_FADE_MS);
 }
 function armToast() {
   clearTimeout(toastTimer);
@@ -86,6 +91,7 @@ function runToastAction() {
 }
 /** action: optional { label, run }. Gives the toast a button and a longer life; Cmd/Ctrl+Z also runs it. */
 function toast(msg, action = null) {
+  if (el.toast.contains(document.activeElement)) focusScreenshot();
   el.toast.textContent = msg;
   toastAction = action;
   el.toast.classList.toggle('has-action', !!action);
@@ -198,7 +204,7 @@ let saveReturnFocus = null;
 /** count: set when the file is a ZIP of that many images, which has no preview and cannot be copied. */
 function showSaveModal({ url, blob, name, w, h, count = 0 }) {
   saveBlob = blob;
-  saveReturnFocus = document.activeElement;
+  saveReturnFocus = document.activeElement === document.body ? exportFocus : document.activeElement;
   el.saveImg.hidden = el.saveCopy.hidden = el.saveHint.hidden = !!count;
   el.saveTitle.textContent = count ? 'Your images are ready' : 'Your image is ready';
   el.saveLink.textContent = count ? 'Download ZIP' : 'Download PNG';
@@ -588,6 +594,7 @@ async function removeActive() {
     shots = shots.filter((s) => s !== shot);
     await activate(shots[Math.min(i, shots.length - 1)] || null);
     forget([shot]);
+    focusScreenshot();
   } finally {
     editing = false;
   }
@@ -598,6 +605,11 @@ async function clearImage(animate = true) {
   shots = [];
   await activate(null, { animate });
   forget(old);
+}
+
+function focusScreenshot() {
+  const active = Array.from(el.shots.children).find((b) => b.shot === state.image);
+  (active || (state.image ? el.replaceBtn : el.dropzone)).focus();
 }
 
 let pickMode = 'add';
@@ -613,7 +625,11 @@ el.dropzone.addEventListener('keydown', (e) => {
 el.replaceBtn.addEventListener('click', () => browse('replace'));
 el.addBtn.addEventListener('click', () => browse('add'));
 el.removeBtn.addEventListener('click', removeActive);
-el.clearBtn.addEventListener('click', () => { if (canEdit()) clearImage(); });
+el.clearBtn.addEventListener('click', async () => {
+  if (!canEdit()) return;
+  await clearImage();
+  el.dropzone.focus();
+});
 el.fileInput.addEventListener('change', () => {
   const files = Array.from(el.fileInput.files || []);
   el.fileInput.value = '';
@@ -764,6 +780,7 @@ function setFill(range) {
 function wireControls() {
   el.resetView.addEventListener('click', resetView);
   el.gl.addEventListener('dblclick', resetView);
+  el.gl.addEventListener('keydown', orbitByKey);
   el.orient.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-orient]');
     if (!b) return;
@@ -814,6 +831,26 @@ function resetView() {
   setState({ viewId: state.lastPreset || meta().defaultView });
 }
 
+function orbitTo(az, elev) {
+  const lim = ORBIT_LIMITS[meta().viewSet] || ORBIT_LIMITS.slab;
+  state.viewId = 'free';
+  stage.setTarget({ ...stage.targetParams(), az, el: clamp(elev, lim.min, lim.max) }, { animate: false, free: true });
+  retarget({ animate: false });
+  syncUI();
+  persist();
+}
+
+const ORBIT_KEYS = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+function orbitByKey(e) {
+  const dir = ORBIT_KEYS[e.key];
+  if (!dir || e.metaKey || e.ctrlKey || e.altKey) return;
+  e.preventDefault();
+  const step = e.shiftKey ? 15 : 5;
+  const { az, el: elev } = stage.targetParams();
+  orbitTo(az + dir[0] * step, elev + dir[1] * step);
+  el.hint.classList.add('gone');
+}
+
 /** "Free orbit" chip: switch to free mode and turn the device 20 degrees so the change is visible. */
 function nudgeOrbit() {
   const lim = meta().viewSet === 'laptop' ? 45 : 60;
@@ -834,6 +871,7 @@ function nudgeOrbit() {
 // Export actions
 // ---------------------------------------------------------------------------
 let busy = false;
+let exportFocus = null;
 function syncExportButtons() {
   for (const b of [el.downloadBtn, el.copyBtn, el.downloadAllBtn]) b.disabled = busy || glLost;
   const fixed = !!(FORMATS.find((f) => f.id === state.format) || FORMATS[0]).fixed;
@@ -841,10 +879,12 @@ function syncExportButtons() {
 }
 const buttonLabel = (btn) => (btn === el.downloadBtn ? 'Download PNG' : btn === el.copyBtn ? 'Copy image' : `Download all ${shots.length} as ZIP`);
 function setBusy(btn, on) {
+  if (on) exportFocus = document.activeElement;
   busy = on;
   syncExportButtons();
   btn.classList.toggle('busy', on);
   btn.querySelector('.lbl').textContent = on ? 'Rendering' : buttonLabel(btn);
+  if (!on && exportFocus && document.activeElement === document.body) exportFocus.focus();
 }
 
 async function doDownload() {
@@ -875,7 +915,7 @@ async function doDownloadAll() {
     const files = [];
     let reduced = null;
     for (let i = 0; i < list.length; i++) {
-      label.textContent = `Rendering ${i + 1} of ${list.length}`;
+      label.textContent = el.progress.textContent = `Rendering ${i + 1} of ${list.length}`;
       await activate(list[i], { animate: false });
       await stage.nextFrame();
       const { w, h } = outputSize();
@@ -883,12 +923,13 @@ async function doDownloadAll() {
       if (g.reduced) reduced = g;
       files.push({ name: exporter.setFileName(i, list.length, list[i].name), blob: await exporter.renderPNG(w, h) });
     }
-    label.textContent = 'Saving';
+    label.textContent = el.progress.textContent = 'Saving';
     await exporter.downloadSet(files, reduced);
   } catch (e) {
     console.error('Export failed:', e);
     toast(exporter.EXPORT_FAILED);
   } finally {
+    el.progress.textContent = '';
     el.settings.inert = el.stage.inert = false;
     if (active) await activate(active, { animate: false }).catch(() => {});
     setBusy(el.downloadAllBtn, false);
@@ -1135,12 +1176,7 @@ window.__mockup = {
     await apply({ format: id, scale });
   },
   async setOrbit(azDeg, elDeg) {
-    const lim = meta().viewSet === 'laptop' ? [-4, 85] : [-80, 80];
-    state.viewId = 'free';
-    const cur = stage.targetParams();
-    stage.setTarget({ ...cur, az: +azDeg, el: clamp(+elDeg, lim[0], lim[1]) }, { animate: false, free: true });
-    retarget({ animate: false });
-    syncUI();
+    orbitTo(+azDeg, +elDeg);
     await stage.nextFrame();
   },
   async loadImageFromURL(url) {

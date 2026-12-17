@@ -41,6 +41,7 @@ button { cursor: pointer; }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 [hidden] { display: none !important; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---------- layout ---------- */
 .app { display: grid; grid-template-columns: 336px minmax(0, 1fr); height: 100vh; height: 100dvh; }
@@ -62,7 +63,7 @@ button { cursor: pointer; }
 .sec:last-child { border-bottom: 0; }
 .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; margin-bottom: 8px; }
 .sec-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
+.label { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
 .sub { font-size: 12px; color: var(--text-2); }
 .row { display: flex; align-items: center; gap: 8px; }
 .stack > * + * { margin-top: 10px; }
@@ -220,6 +221,8 @@ input[type=range]:disabled { opacity: 0.45; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: opacity 80ms ease; }
 #gl { cursor: grab; touch-action: none; }
 #gl:active { cursor: grabbing; }
+#gl:focus-visible { outline: none; }
+.stage:has(#gl:focus-visible)::after { content: ""; position: absolute; inset: 2px; border: 2px solid var(--accent); pointer-events: none; }
 .stage.dip canvas { opacity: 0; }
 .frame-bg { position: absolute; pointer-events: none; }
 .frame-bg.checker {
@@ -311,7 +314,7 @@ input[type=range]:disabled { opacity: 0.45; }
       </header>
 
       <section class="sec" aria-labelledby="l-shot">
-        <div class="sec-head"><span class="label" id="l-shot">Screenshot</span><button class="btn-text danger" id="clearBtn" type="button" hidden>Remove all</button></div>
+        <div class="sec-head"><h2 class="label" id="l-shot">Screenshot</h2><button class="btn-text danger" id="clearBtn" type="button" hidden>Remove all</button></div>
         <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-describedby="dz-sub">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4m0 0l-4 4m4-4l4 4"/><path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3"/></svg>
           <div class="dz-text">
@@ -347,7 +350,7 @@ input[type=range]:disabled { opacity: 0.45; }
 
       <section class="sec" aria-labelledby="l-dev">
         <div class="sec-head">
-          <span class="label" id="l-dev">Device</span>
+          <h2 class="label" id="l-dev">Device</h2>
           <div class="sec-tools">
             <span class="colour-name" id="colourName" aria-hidden="true"></span>
             <div class="swatches compact" id="swatches" role="group" aria-label="Colour"></div>
@@ -363,7 +366,7 @@ input[type=range]:disabled { opacity: 0.45; }
 
       <section class="sec" aria-labelledby="l-view">
         <div class="sec-head">
-          <span class="label" id="l-view">View</span>
+          <h2 class="label" id="l-view">View</h2>
           <div class="sec-tools">
             <div class="seg mini" id="orient" role="group" aria-label="Orientation">
               <button type="button" data-orient="portrait">Portrait</button>
@@ -378,7 +381,7 @@ input[type=range]:disabled { opacity: 0.45; }
       </section>
 
       <section class="sec" aria-labelledby="l-screen">
-        <div class="sec-head"><span class="label" id="l-screen">Screen</span></div>
+        <div class="sec-head"><h2 class="label" id="l-screen">Screen</h2></div>
         <div class="stack">
           <div class="seg" id="fitSeg" role="group" aria-label="Screen fit">
             <button type="button" data-fit="fill">Fill</button>
@@ -390,7 +393,7 @@ input[type=range]:disabled { opacity: 0.45; }
       </section>
 
       <section class="sec" aria-labelledby="l-bg">
-        <div class="sec-head"><span class="label" id="l-bg">Background</span></div>
+        <div class="sec-head"><h2 class="label" id="l-bg">Background</h2></div>
         <div class="stack">
           <div class="seg" id="bgSeg" role="group" aria-labelledby="l-bg">
             <button type="button" data-bg="transparent">Transparent</button>
@@ -407,7 +410,7 @@ input[type=range]:disabled { opacity: 0.45; }
 
       <section class="sec" aria-labelledby="l-shadow">
         <div class="sec-head">
-          <span class="label" id="l-shadow">Shadow</span>
+          <h2 class="label" id="l-shadow">Shadow</h2>
           <label class="switch" title="Shadow"><input type="checkbox" id="shadowOn" aria-label="Shadow" checked><span></span></label>
         </div>
         <div class="range-row">
@@ -418,7 +421,7 @@ input[type=range]:disabled { opacity: 0.45; }
       </section>
 
       <section class="sec" aria-labelledby="l-layout">
-        <div class="sec-head"><span class="label" id="l-layout">Layout</span></div>
+        <div class="sec-head"><h2 class="label" id="l-layout">Layout</h2></div>
         <div class="stack">
           <div class="range-row" style="grid-template-columns: 64px 1fr">
             <label for="format" class="sub">Canvas</label>
@@ -434,7 +437,7 @@ input[type=range]:disabled { opacity: 0.45; }
     </div>
 
     <div class="export" role="group" aria-labelledby="l-export">
-      <div class="sec-head"><span class="label" id="l-export">Export</span><span class="size-line">PNG<b id="sizeLine"></b></span></div>
+      <div class="sec-head"><h2 class="label" id="l-export">Export</h2><span class="size-line">PNG<b id="sizeLine"></b></span></div>
       <div class="seg" id="scaleSeg" role="group" aria-label="Export scale">
         <button type="button" data-scale="1">1×</button>
         <button type="button" data-scale="2">2×</button>
@@ -451,7 +454,7 @@ input[type=range]:disabled { opacity: 0.45; }
   <main class="stage" id="stage" aria-label="Preview">
     <div class="frame-bg checker" id="frameBg"></div>
     <canvas id="shadow" aria-hidden="true"></canvas>
-    <canvas id="gl" aria-label="Device preview. Drag to orbit, double-click to reset."></canvas>
+    <canvas id="gl" tabindex="0" role="application" aria-label="Device preview. Drag or use the arrow keys to orbit, with Shift for larger steps. Double-click to reset."></canvas>
     <div class="frame-outline" id="frameOutline"></div>
     <div class="overlay-badge" id="sizeBadge"></div>
     <div class="overlay-badge overlay-hint" id="orbitHint">
@@ -472,6 +475,7 @@ input[type=range]:disabled { opacity: 0.45; }
 
 <div class="drop-overlay" id="dropOverlay" aria-hidden="true"><div>Drop to place on screen</div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="visually-hidden" id="progress" role="status" aria-live="polite"></div>
 <div class="modal" id="saveModal" hidden role="dialog" aria-modal="true" aria-labelledby="saveTitle" aria-describedby="saveMeta">
   <div class="modal-card">
     <header>
