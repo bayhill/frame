@@ -126,7 +126,8 @@ function loadPersisted() {
       const meta = DEVICES[p.deviceId];
       s.colorId = meta.colors.some((c) => c.id === p.colorId) ? p.colorId : meta.defaultColor;
     }
-    if (VIEW_ORDER.includes(p.viewId) && p.viewId !== 'free') s.viewId = p.viewId;
+    if (PRESET_IDS.includes(p.viewId)) s.viewId = p.viewId;
+    else if (p.viewId === 'free' && PRESET_IDS.includes(p.lastPreset)) s.viewId = p.lastPreset;
     if (p.orientation === 'portrait' || p.orientation === 'landscape') s.orientation = p.orientation;
     if (p.fit === 'fill' || p.fit === 'fit') s.fit = p.fit;
     s.glare = !!p.glare;
@@ -141,7 +142,6 @@ function loadPersisted() {
     if ([1, 2, 4].includes(p.scale)) s.scale = p.scale;
     if (typeof p.padding === 'number') s.padding = clamp(p.padding, 0.04, 0.25);
     if (typeof p.urlText === 'string') s.urlText = p.urlText.slice(0, 40);
-    if (p.lastPreset && PRESET_IDS.includes(p.lastPreset)) s.lastPreset = p.lastPreset;
   } catch (e) { /* storage unavailable */ }
   return s;
 }
@@ -160,7 +160,7 @@ function persist() {
 function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
 
 const state = loadPersisted();
-if (!state.lastPreset) state.lastPreset = state.viewId === 'free' ? DEVICES[state.deviceId].defaultView : state.viewId;
+state.lastPreset = state.viewId;
 let mismatch = 0, imageAspect = 0;
 
 const meta = () => DEVICES[state.deviceId];
@@ -319,10 +319,13 @@ function shadowSpecFor(presetId) {
   return { kind: 'drop', layers: SHADOWS[v.shadow] || SHADOWS.soft, ground: 1 };
 }
 
-function computeTarget({ keepOrbit = false } = {}) {
+function presetParams() {
   const m = meta();
-  const presetId = currentPreset();
-  const preset = viewParams(m.viewSet, presetId) || viewParams(m.viewSet, 'front');
+  return viewParams(m.viewSet, currentPreset()) || viewParams(m.viewSet, 'front');
+}
+
+function computeTarget({ keepOrbit = false } = {}) {
+  const preset = presetParams();
   const cur = stage.targetParams();
   let base;
   if (state.viewId === 'free') {
@@ -526,11 +529,12 @@ async function loadBlob(blob, name = 'Screenshot') {
  * Files from drop, paste or browse. mode 'replace' swaps the active shot, 'add' appends. The first
  * screenshot of a new set may move to the device it fits; later ones join the look already chosen.
  */
-let adding = false;
+let editing = false;
+const canEdit = () => !busy && !editing;
 async function addFiles(files, mode) {
   if (!files.length) return;
-  if (busy || adding) { toast('Still working on the last step. Try again in a moment.'); return; }
-  adding = true;
+  if (!canEdit()) { toast('Still working on the last step. Try again in a moment.'); return; }
+  editing = true;
   try {
     const replaced = mode === 'replace' && state.image ? state.image : null;
     const room = MAX_SHOTS - shots.length + (replaced ? 1 : 0);
@@ -547,9 +551,10 @@ async function addFiles(files, mode) {
       toast(tooMany ? `A set can hold ${MAX_SHOTS} screenshots.` : files.length > 1 ? 'Those file types are not supported. Use PNG, JPG or WebP.' : UNSUPPORTED);
       return;
     }
-    const at = replaced ? shots.indexOf(replaced) : shots.length;
+    const at = replaced ? shots.indexOf(replaced) : -1;
     const next = shots.slice();
-    next.splice(at, replaced ? 1 : 0, ...fresh);
+    if (at >= 0) next.splice(at, 1, ...fresh);
+    else next.push(...fresh);
     const newSet = next.length === fresh.length;
     shots = next;
 
@@ -566,7 +571,7 @@ async function addFiles(files, mode) {
     if (skipped > 0) notes.push(skipped === 1 ? 'One file was skipped.' : `${skipped} files were skipped.`);
     if (notes.length) toast(notes.join(' '), undo && state.deviceId === moveTo ? { label: 'Undo', run: undo } : null);
   } finally {
-    adding = false;
+    editing = false;
   }
 }
 
@@ -575,11 +580,17 @@ const incomingMode = (n) => (shots.length === 1 && n === 1 ? 'replace' : 'add');
 
 async function removeActive() {
   const shot = state.image;
-  if (!shot || busy) return;
-  const i = shots.indexOf(shot);
-  shots = shots.filter((s) => s !== shot);
-  await activate(shots[Math.min(i, shots.length - 1)] || null);
-  forget([shot]);
+  if (!shot || !canEdit()) return;
+  editing = true;
+  try {
+    const i = shots.indexOf(shot);
+    if (i < 0) return;
+    shots = shots.filter((s) => s !== shot);
+    await activate(shots[Math.min(i, shots.length - 1)] || null);
+    forget([shot]);
+  } finally {
+    editing = false;
+  }
 }
 
 async function clearImage(animate = true) {
@@ -602,7 +613,7 @@ el.dropzone.addEventListener('keydown', (e) => {
 el.replaceBtn.addEventListener('click', () => browse('replace'));
 el.addBtn.addEventListener('click', () => browse('add'));
 el.removeBtn.addEventListener('click', removeActive);
-el.clearBtn.addEventListener('click', () => clearImage());
+el.clearBtn.addEventListener('click', () => { if (canEdit()) clearImage(); });
 el.fileInput.addEventListener('change', () => {
   const files = Array.from(el.fileInput.files || []);
   el.fileInput.value = '';
@@ -825,6 +836,8 @@ function nudgeOrbit() {
 let busy = false;
 function syncExportButtons() {
   for (const b of [el.downloadBtn, el.copyBtn, el.downloadAllBtn]) b.disabled = busy || glLost;
+  const fixed = !!(FORMATS.find((f) => f.id === state.format) || FORMATS[0]).fixed;
+  el.scaleSeg.querySelectorAll('button').forEach((b) => { b.disabled = busy || fixed; });
 }
 const buttonLabel = (btn) => (btn === el.downloadBtn ? 'Download PNG' : btn === el.copyBtn ? 'Copy image' : `Download all ${shots.length} as ZIP`);
 function setBusy(btn, on) {
@@ -851,7 +864,7 @@ async function doDownload() {
 
 /** Every shot with the current look, rendered one at a time into a single ZIP. */
 async function doDownloadAll() {
-  if (busy || glLost || adding || shots.length < 2) return;
+  if (busy || glLost || editing || shots.length < 2) return;
   const active = state.image;
   const list = shots.slice();
   const label = el.downloadAllBtn.querySelector('.lbl');
@@ -969,7 +982,7 @@ function syncShots() {
       im.src = s.thumb;
       im.alt = '';
       b.appendChild(im);
-      b.addEventListener('click', () => { if (!busy && state.image !== s) activate(s).catch(() => toast(UNSUPPORTED)); });
+      b.addEventListener('click', () => { if (canEdit() && state.image !== s) activate(s).catch(() => toast(UNSUPPORTED)); });
       el.shots.appendChild(b);
     }
     if (focused >= 0) el.shots.children[Math.min(focused, shots.length - 1)].focus();
@@ -1003,12 +1016,15 @@ function syncUI() {
   el.shadowOut.textContent = `${Math.round(state.shadow.intensity * 100)}%`;
   setFill(el.shadowStrength);
   el.format.value = state.format;
-  el.padding.value = Math.round(state.padding * 100);
-  el.paddingOut.textContent = `${Math.round(state.padding * 100)}%`;
+  const minPad = Math.round(presetParams().pad * 100);
+  const pad = Math.max(Math.round(state.padding * 100), minPad);
+  el.padding.min = minPad;
+  el.padding.value = pad;
+  el.paddingOut.textContent = `${pad}%`;
   setFill(el.padding);
   const fmt = FORMATS.find((f) => f.id === state.format);
   pressed(el.scaleSeg, 'scale', fmt && fmt.fixed ? 1 : state.scale);
-  el.scaleSeg.querySelectorAll('button').forEach((b) => { b.disabled = !!(fmt && fmt.fixed); });
+  syncExportButtons();
   syncShots();
   el.dropzone.hidden = !!state.image;
   el.fileCard.hidden = !state.image;

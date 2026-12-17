@@ -1,4 +1,4 @@
-"""Engineer B: automated acceptance checks 1-11 from SPEC 9.2, plus 12-16 for later features.
+"""Engineer B: automated acceptance checks 1-11 from SPEC 9.2, plus 12-18 for later features.
 python3 test/b_accept.py [--query stub] [--quick]
 """
 import argparse, base64, io, os, re, sys, time
@@ -297,6 +297,30 @@ with sync_playwright() as p:
     check('16 set downloads as one ZIP', not bad and z.namelist() == ['01-shot 0.png', '02-shot 1.png', '03-shot 2.png']
           and st['image']['name'] == 'shot 0.png' and st['openBitmaps'] == 1, (dl.value.suggested_filename, bad, st['openBitmaps']))
     ev('__mockup.clearImage()'); ev('__mockup.setShadow(true, 1)')
+
+    files = []
+    for i in range(4):
+        buf = io.BytesIO(); Image.new('RGB', (1206, 2622), '#%02X8040' % (i * 40)).save(buf, 'PNG')
+        files.append({'name': f'set {i}.png', 'mimeType': 'image/png', 'buffer': buf.getvalue()})
+    pg.set_input_files('#fileInput', files)
+    pg.wait_for_function('() => { const s = __mockup.getState(); return s.shots.length === 4 && s.image && s.image.name === "set 0.png"; }')
+    pg.wait_for_timeout(600)
+    pg.dblclick('#removeBtn')
+    pg.wait_for_timeout(1200)
+    st = ev('__mockup.getState()')
+    check('17 double-click on Remove removes one screenshot', len(st['shots']) == 3 and st['image'] is not None
+          and st['image']['name'] in st['shots'], (st['shots'], st['image']))
+    ev('__mockup.clearImage()')
+
+    ev('__mockup.setDevice("iphone")'); ev('__mockup.setView("isometric")')
+    pg.click('#views [data-view=free]')
+    pg.wait_for_function('() => JSON.parse(localStorage.getItem("frame.v1") || "{}").viewId === "free"')
+    pg.reload()
+    pg.wait_for_function('window.__mockup && window.__mockup.ready', timeout=30000)
+    pg.evaluate('window.__mockup.ready')
+    st = ev('__mockup.getState()')
+    check('18 free orbit comes back as its view after reload', (st['viewId'], st['lastPreset']) == ('isometric', 'isometric'), (st['viewId'], st['lastPreset']))
+    ev('__mockup.setView("front")'); ev('__mockup.setShadow(true, 1)')
     print('errors:', errs[:5])
     b.close()
 
