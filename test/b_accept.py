@@ -1,4 +1,4 @@
-"""Engineer B: automated acceptance checks 1-11 from SPEC 9.2, plus 12-14 for later features.
+"""Engineer B: automated acceptance checks 1-11 from SPEC 9.2, plus 12-16 for later features.
 python3 test/b_accept.py [--query stub] [--quick]
 """
 import argparse, base64, io, os, re, time
@@ -258,6 +258,44 @@ with sync_playwright() as p:
         return same, sum(lit.histogram()[128:]), g.getchannel('A').tobytes() == a0.getchannel('A').tobytes()
     g = [glare_map(az) for az in (0, -28, 28)]
     check('14 glare follows the camera', all(s and al for s, _, al in g) and g[1][1] > 1.5 * max(1, g[0][1]) and g[2][1] > 1.5 * max(1, g[0][1]), g)
+    ev('__mockup.clearImage()')
+
+    # 15 a full-screen Mac window (16:10, below the notch) keeps its left and right edges
+    ev('__mockup.setDevice("macbook")'); ev('__mockup.setView("front")')
+    im = Image.new('RGB', (3024, 1890), '#F4F3F0')
+    im.paste('#FF0000', (0, 0, 30, 1890)); im.paste('#0000FF', (2994, 0, 3024, 1890))
+    buf = io.BytesIO(); im.save(buf, 'PNG')
+    ev(f"__mockup.loadImageFromURL('data:image/png;base64,{base64.b64encode(buf.getvalue()).decode()}')")
+    out = img(ev('__mockup.renderToDataURL(1400,1100)')).convert('RGB')
+    row = [out.getpixel((x, 400)) for x in range(1400)]
+    reds = sum(1 for r, g, b_ in row if r > 220 and g < 40 and b_ < 40)
+    blues = sum(1 for r, g, b_ in row if b_ > 220 and r < 40 and g < 40)
+    check('15 full-screen Mac window uncut', reds >= 5 and blues >= 5 and ev('document.getElementById("aspectNotice").hidden'), (reds, blues))
+    ev('__mockup.clearImage()')
+
+    # 16 several screenshots share one look and download as one ZIP
+    import zipfile
+    ev('__mockup.setDevice("iphone")'); ev('__mockup.setView("front")'); ev('__mockup.setFormat("auto", 1)')
+    cols = ['#C8553D', '#2F5D7C', '#6B8F71']
+    files = []
+    for i, c in enumerate(cols):
+        buf = io.BytesIO(); Image.new('RGB', (1206, 2622), c).save(buf, 'PNG')
+        files.append({'name': f'shot {i}.png', 'mimeType': 'image/png', 'buffer': buf.getvalue()})
+    pg.set_input_files('#fileInput', files)
+    pg.wait_for_function('() => __mockup.getState().shots.length === 3')
+    pg.wait_for_timeout(600)
+    with pg.expect_download(timeout=120000) as dl:
+        pg.click('#downloadAllBtn')
+    z = zipfile.ZipFile(dl.value.path())
+    bad = [] if z.testzip() is None else ['crc']
+    for n, c in zip(z.namelist(), cols):
+        im = Image.open(io.BytesIO(z.read(n))).convert('RGB')
+        if im.size[1] != 1600 or '#%02X%02X%02X' % im.getpixel((im.size[0] // 2, 800)) != c:
+            bad.append((n, im.size, im.getpixel((im.size[0] // 2, 800))))
+    pg.wait_for_function('() => !document.getElementById("downloadAllBtn").disabled')
+    st = ev('__mockup.getState()')
+    check('16 set downloads as one ZIP', not bad and z.namelist() == ['01-shot 0.png', '02-shot 1.png', '03-shot 2.png']
+          and st['image']['name'] == 'shot 0.png' and st['openBitmaps'] == 1, (dl.value.suggested_filename, bad, st['openBitmaps']))
     ev('__mockup.clearImage()'); ev('__mockup.setShadow(true, 1)')
     print('errors:', errs[:5])
     b.close()

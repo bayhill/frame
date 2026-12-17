@@ -3,7 +3,7 @@ import { Stage } from './stage.js';
 import {
   VIEW_ORDER, VIEW_LABELS, PRESET_IDS, SHADOWS, FORMATS, GRADIENTS, SOLID_PRESETS, AUTO_LONG_EDGE, viewParams
 } from './views.js';
-import { composeScreenCanvas, findStatusBar, makeScreenTexture, decodeImage, logicalSize, screenAspect, ACCEPTED_TYPES } from './screen.js';
+import { composeScreenCanvas, findStatusBar, makeScreenTexture, decodeImage, logicalSize, screenAspect, notchStrip, ACCEPTED_TYPES } from './screen.js';
 import { makeDemoCanvas, demoKindFor } from './demo.js';
 import * as exporter from './export.js';
 
@@ -40,6 +40,7 @@ const el = {
   badge: $('sizeBadge'), hint: $('orbitHint'), loading: $('loading'),
   dropzone: $('dropzone'), fileInput: $('fileInput'), fileCard: $('fileCard'), fileThumb: $('fileThumb'),
   fileName: $('fileName'), fileSize: $('fileSize'), replaceBtn: $('replaceBtn'), removeBtn: $('removeBtn'),
+  shots: $('shots'), addBtn: $('addBtn'), clearBtn: $('clearBtn'), downloadAllBtn: $('downloadAllBtn'), settings: $('settings'), saveTitle: $('saveTitle'),
   aspectNotice: $('aspectNotice'), aspectText: $('aspectText'), switchBtn: $('switchBtn'),
   devices: $('devices'), swatches: $('swatches'), colourName: $('colourName'),
   secAddress: $('secAddress'), urlInput: $('urlInput'),
@@ -194,20 +195,24 @@ el.gl.addEventListener('webglcontextrestored', () => { glLost = false; syncExpor
 // Save modal: fallback when neither the hosted downloads capability nor a direct download is available.
 let saveBlob = null;
 let saveReturnFocus = null;
-function showSaveModal({ url, blob, name, w, h }) {
+/** count: set when the file is a ZIP of that many images, which has no preview and cannot be copied. */
+function showSaveModal({ url, blob, name, w, h, count = 0 }) {
   saveBlob = blob;
   saveReturnFocus = document.activeElement;
-  el.saveImg.src = url;
+  el.saveImg.hidden = el.saveCopy.hidden = el.saveHint.hidden = !!count;
+  el.saveTitle.textContent = count ? 'Your images are ready' : 'Your image is ready';
+  el.saveLink.textContent = count ? 'Download ZIP' : 'Download PNG';
+  if (!count) el.saveImg.src = url;
   el.saveLink.href = url;
   el.saveLink.download = name;
-  el.saveMeta.textContent = `${name} · ${w} × ${h} px`;
+  el.saveMeta.textContent = count ? `${name} · ${count} images` : `${name} · ${w} × ${h} px`;
   el.saveModal.hidden = false;
   el.saveLink.focus();
 }
 function closeSaveModal() {
   if (el.saveModal.hidden) return;
   el.saveModal.hidden = true;
-  const u = el.saveImg.getAttribute('src') || '';
+  const u = el.saveLink.getAttribute('href') || '';
   el.saveImg.removeAttribute('src');
   el.saveLink.setAttribute('href', '#');
   saveBlob = null;
@@ -223,7 +228,7 @@ el.saveModal.addEventListener('click', (e) => { if (e.target === el.saveModal) c
 el.saveCopy.addEventListener('click', () => { if (saveBlob) exporter.copyBlob(saveBlob); });
 el.saveModal.addEventListener('keydown', (e) => {
   if (e.key !== 'Tab') return;
-  const f = [el.saveClose, el.saveLink, el.saveCopy];
+  const f = [el.saveClose, el.saveLink, el.saveCopy].filter((x) => !x.hidden);
   const i = f.indexOf(document.activeElement);
   if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
   else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
@@ -370,6 +375,7 @@ async function setState(patch, { animate = true } = {}) {
   Object.assign(state, patch);
 
   const deviceChanged = 'deviceId' in patch && patch.deviceId !== prev.deviceId;
+  if (deviceChanged) for (const s of shots) delete s.orientation;
   if ((deviceChanged || 'image' in patch) && toastAction) hideToast(); // an older Undo no longer applies
   if (deviceChanged) {
     const m = meta();
@@ -421,19 +427,20 @@ let devicePicked = false; // the current device was chosen by hand and no screen
 
 /** How far apart two aspect ratios are, as a fraction: 0 is identical. */
 const aspectGap = (a, b) => Math.max(a / b, b / a) - 1;
-function deviceGap(m, aspect) {
+function deviceGap(m, w, h) {
+  if (notchStrip(m, w, h)) return 0;
+  const aspect = w / h;
   const gaps = (m.supportsLandscape ? ['portrait', 'landscape'] : ['portrait']).map((o) => aspectGap(aspect, screenAspect(m, o)));
   return Math.min(...gaps);
 }
 
 /** The device a new screenshot clearly belongs on, or null to stay put. */
 function betterDevice(w, h) {
-  const aspect = w / h;
-  if (deviceGap(meta(), aspect) <= 0.2) { devicePicked = false; return null; }
+  if (deviceGap(meta(), w, h) <= 0.2) { devicePicked = false; return null; }
   if (devicePicked) return null;
   let best = null;
   for (const id of DEVICE_ORDER) {
-    const gap = deviceGap(DEVICES[id], aspect);
+    const gap = deviceGap(DEVICES[id], w, h);
     if (gap <= 0.12 && (!best || gap < best.gap)) best = { id, gap };
   }
   if (!best) return null;
@@ -460,54 +467,147 @@ function snapshotDevice() {
   };
 }
 
-/** autoDevice: move to the device the screenshot fits (drop, paste and browse only, never the test hooks). */
-async function loadBlob(blob, name = 'Screenshot', { autoDevice = false } = {}) {
-  if (!blob || !ACCEPTED_TYPES.includes(blob.type)) {
-    toast('That file type is not supported. Use PNG, JPG or WebP.');
-    return false;
+// The set. state.image is the active shot and the only one holding a decoded bitmap; device, view,
+// background and the rest of the state apply to every shot. Not persisted.
+// shot = { blob, name, width, height, thumb, statusBar, bitmap, orientation? (chosen by hand) }
+const MAX_SHOTS = 40;
+const UNSUPPORTED = 'That file type is not supported. Use PNG, JPG or WebP.';
+let shots = [];
+let activateToken = 0;
+
+function releaseBitmap(shot) {
+  if (shot && shot.bitmap && shot !== state.image) {
+    if (shot.bitmap.close) shot.bitmap.close();
+    shot.bitmap = null;
   }
-  let bitmap;
+}
+
+/** Read one file. Returns a shot with its bitmap still open, or null if it is not a usable image. */
+async function readShot(blob, name) {
+  if (!blob || !ACCEPTED_TYPES.includes(blob.type)) return null;
   try {
-    bitmap = await decodeImage(blob);
+    const bitmap = await decodeImage(blob);
+    return { blob, name, width: bitmap.width, height: bitmap.height, thumb: URL.createObjectURL(blob), statusBar: findStatusBar(bitmap), bitmap };
   } catch (e) {
-    toast('That file type is not supported. Use PNG, JPG or WebP.');
-    return false;
+    return null;
   }
-  if (state.image && state.image.bitmap && state.image.bitmap.close) state.image.bitmap.close();
-  if (state.image && state.image.thumb) URL.revokeObjectURL(state.image.thumb);
-  const thumb = URL.createObjectURL(blob);
-  const image = { bitmap, name, width: bitmap.width, height: bitmap.height, thumb, statusBar: findStatusBar(bitmap) };
-  const moveTo = autoDevice ? betterDevice(image.width, image.height) : null;
-  if (!moveTo) {
-    await setState({ image }, { animate: true });
-    return true;
+}
+
+/** Show a shot (null for the demo screen). patch: other state to change in the same step. */
+async function activate(shot, { animate = true, patch = {} } = {}) {
+  const token = ++activateToken;
+  if (shot && !shot.bitmap) {
+    const bitmap = await decodeImage(shot.blob);
+    if (token !== activateToken || shot.bitmap) { if (bitmap.close) bitmap.close(); if (token !== activateToken) return; }
+    else shot.bitmap = bitmap;
   }
-  const undo = snapshotDevice();
-  await setState({ image, deviceId: moveTo }, { animate: true });
-  if (state.deviceId === moveTo && state.image === image) {
-    toast(`Moved to ${DEVICES[moveTo].label} to fit your screenshot.`, { label: 'Undo', run: undo });
-  }
+  const prev = state.image;
+  const own = shot && shot.orientation && !patch.deviceId ? { orientation: shot.orientation } : {};
+  await setState({ image: shot, ...own, ...patch }, { animate });
+  releaseBitmap(prev);
+}
+
+function forget(list) {
+  for (const s of list) { URL.revokeObjectURL(s.thumb); releaseBitmap(s); }
+}
+
+/** Replace everything with one image and leave the device alone (test hooks). */
+async function loadBlob(blob, name = 'Screenshot') {
+  const shot = await readShot(blob, name);
+  if (!shot) { toast(UNSUPPORTED); return false; }
+  const old = shots;
+  shots = [shot];
+  await activate(shot);
+  forget(old);
   return true;
 }
 
-async function clearImage(animate = true) {
-  if (state.image) {
-    if (state.image.bitmap && state.image.bitmap.close) state.image.bitmap.close();
-    if (state.image.thumb) URL.revokeObjectURL(state.image.thumb);
+/**
+ * Files from drop, paste or browse. mode 'replace' swaps the active shot, 'add' appends. The first
+ * screenshot of a new set may move to the device it fits; later ones join the look already chosen.
+ */
+let adding = false;
+async function addFiles(files, mode) {
+  if (!files.length) return;
+  if (busy || adding) { toast('Still working on the last step. Try again in a moment.'); return; }
+  adding = true;
+  try {
+    const replaced = mode === 'replace' && state.image ? state.image : null;
+    const room = MAX_SHOTS - shots.length + (replaced ? 1 : 0);
+    const fresh = [];
+    for (const f of files.slice(0, Math.max(0, room))) {
+      const shot = await readShot(f, f.shotName || f.name);
+      if (!shot) continue;
+      if (fresh.length) releaseBitmap(shot);
+      fresh.push(shot);
+    }
+    const tooMany = files.length > room;
+    const skipped = Math.min(files.length, room) - fresh.length;
+    if (!fresh.length) {
+      toast(tooMany ? `A set can hold ${MAX_SHOTS} screenshots.` : files.length > 1 ? 'Those file types are not supported. Use PNG, JPG or WebP.' : UNSUPPORTED);
+      return;
+    }
+    const at = replaced ? shots.indexOf(replaced) : shots.length;
+    const next = shots.slice();
+    next.splice(at, replaced ? 1 : 0, ...fresh);
+    const newSet = next.length === fresh.length;
+    shots = next;
+
+    const first = fresh[0];
+    const moveTo = newSet ? betterDevice(first.width, first.height) : null;
+    const undo = moveTo ? snapshotDevice() : null;
+    await activate(first, { patch: moveTo ? { deviceId: moveTo } : {} });
+    if (replaced) forget([replaced]);
+
+    const notes = [];
+    if (moveTo && state.deviceId === moveTo) notes.push(`Moved to ${DEVICES[moveTo].label} to fit your screenshot${fresh.length > 1 ? 's' : ''}.`);
+    else if (fresh.length > 1) notes.push(`Added ${fresh.length} screenshots.`);
+    if (tooMany) notes.push(`A set can hold ${MAX_SHOTS}.`);
+    if (skipped > 0) notes.push(skipped === 1 ? 'One file was skipped.' : `${skipped} files were skipped.`);
+    if (notes.length) toast(notes.join(' '), undo && state.deviceId === moveTo ? { label: 'Undo', run: undo } : null);
+  } finally {
+    adding = false;
   }
-  await setState({ image: null }, { animate });
 }
 
-el.dropzone.addEventListener('click', () => el.fileInput.click());
+/** Dropped or pasted: a single image swaps a single image, anything else builds the set. */
+const incomingMode = (n) => (shots.length === 1 && n === 1 ? 'replace' : 'add');
+
+async function removeActive() {
+  const shot = state.image;
+  if (!shot || busy) return;
+  const i = shots.indexOf(shot);
+  shots = shots.filter((s) => s !== shot);
+  await activate(shots[Math.min(i, shots.length - 1)] || null);
+  forget([shot]);
+}
+
+async function clearImage(animate = true) {
+  const old = shots;
+  shots = [];
+  await activate(null, { animate });
+  forget(old);
+}
+
+let pickMode = 'add';
+function browse(mode) {
+  pickMode = mode;
+  el.fileInput.click();
+}
+
+el.dropzone.addEventListener('click', () => browse('add'));
 el.dropzone.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.fileInput.click(); }
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); browse('add'); }
 });
-el.replaceBtn.addEventListener('click', () => el.fileInput.click());
-el.removeBtn.addEventListener('click', () => clearImage());
+el.replaceBtn.addEventListener('click', () => browse('replace'));
+el.addBtn.addEventListener('click', () => browse('add'));
+el.removeBtn.addEventListener('click', removeActive);
+el.clearBtn.addEventListener('click', () => clearImage());
 el.fileInput.addEventListener('change', () => {
-  const f = el.fileInput.files && el.fileInput.files[0];
-  if (f) loadBlob(f, f.name, { autoDevice: true });
+  const files = Array.from(el.fileInput.files || []);
   el.fileInput.value = '';
+  addFiles(files, pickMode);
+  pickMode = 'add';
 });
 
 // Whole-window drag and drop
@@ -530,8 +630,8 @@ window.addEventListener('drop', (e) => {
   e.preventDefault();
   dragDepth = 0;
   el.dropOverlay.classList.remove('show');
-  const f = e.dataTransfer.files && e.dataTransfer.files[0];
-  if (f) loadBlob(f, f.name, { autoDevice: true });
+  const files = Array.from(e.dataTransfer.files || []);
+  addFiles(files, incomingMode(files.length));
 });
 
 window.addEventListener('paste', (e) => {
@@ -541,7 +641,8 @@ window.addEventListener('paste', (e) => {
   e.preventDefault();
   const f = img.getAsFile();
   const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
-  loadBlob(f, f.name && f.name !== 'image.png' ? f.name : `Pasted image.${ext}`, { autoDevice: true });
+  f.shotName = f.name && f.name !== 'image.png' ? f.name : `Pasted image.${ext}`;
+  addFiles([f], incomingMode(1));
 });
 
 // ---------------------------------------------------------------------------
@@ -654,7 +755,9 @@ function wireControls() {
   el.gl.addEventListener('dblclick', resetView);
   el.orient.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-orient]');
-    if (b) setState({ orientation: b.dataset.orient });
+    if (!b) return;
+    if (state.image) state.image.orientation = b.dataset.orient;
+    setState({ orientation: b.dataset.orient });
   });
   for (const seg of [el.fitSeg, el.aspectNotice]) {
     seg.addEventListener('click', (e) => {
@@ -693,6 +796,7 @@ function wireControls() {
   });
   el.downloadBtn.addEventListener('click', doDownload);
   el.copyBtn.addEventListener('click', doCopy);
+  el.downloadAllBtn.addEventListener('click', doDownloadAll);
 }
 
 function resetView() {
@@ -720,13 +824,14 @@ function nudgeOrbit() {
 // ---------------------------------------------------------------------------
 let busy = false;
 function syncExportButtons() {
-  for (const b of [el.downloadBtn, el.copyBtn]) b.disabled = busy || glLost;
+  for (const b of [el.downloadBtn, el.copyBtn, el.downloadAllBtn]) b.disabled = busy || glLost;
 }
+const buttonLabel = (btn) => (btn === el.downloadBtn ? 'Download PNG' : btn === el.copyBtn ? 'Copy image' : `Download all ${shots.length} as ZIP`);
 function setBusy(btn, on) {
   busy = on;
   syncExportButtons();
   btn.classList.toggle('busy', on);
-  btn.querySelector('.lbl').textContent = on ? 'Rendering' : (btn === el.downloadBtn ? 'Download PNG' : 'Copy image');
+  btn.querySelector('.lbl').textContent = on ? 'Rendering' : buttonLabel(btn);
 }
 
 async function doDownload() {
@@ -741,6 +846,39 @@ async function doDownload() {
     toast(exporter.EXPORT_FAILED);
   } finally {
     setBusy(el.downloadBtn, false);
+  }
+}
+
+/** Every shot with the current look, rendered one at a time into a single ZIP. */
+async function doDownloadAll() {
+  if (busy || glLost || adding || shots.length < 2) return;
+  const active = state.image;
+  const list = shots.slice();
+  const label = el.downloadAllBtn.querySelector('.lbl');
+  setBusy(el.downloadAllBtn, true);
+  // The look must not change half-way through a set.
+  el.settings.inert = el.stage.inert = true;
+  try {
+    const files = [];
+    let reduced = null;
+    for (let i = 0; i < list.length; i++) {
+      label.textContent = `Rendering ${i + 1} of ${list.length}`;
+      await activate(list[i], { animate: false });
+      await stage.nextFrame();
+      const { w, h } = outputSize();
+      const g = exporter.guardSize(w, h);
+      if (g.reduced) reduced = g;
+      files.push({ name: exporter.setFileName(i, list.length, list[i].name), blob: await exporter.renderPNG(w, h) });
+    }
+    label.textContent = 'Saving';
+    await exporter.downloadSet(files, reduced);
+  } catch (e) {
+    console.error('Export failed:', e);
+    toast(exporter.EXPORT_FAILED);
+  } finally {
+    el.settings.inert = el.stage.inert = false;
+    if (active) await activate(active, { animate: false }).catch(() => {});
+    setBusy(el.downloadAllBtn, false);
   }
 }
 
@@ -772,12 +910,8 @@ function syncNotice() {
   let best = null;
   for (const id of DEVICE_ORDER) {
     if (id === state.deviceId) continue;
-    const m = DEVICES[id];
-    const orients = m.supportsLandscape ? ['portrait', 'landscape'] : ['portrait'];
-    for (const o of orients) {
-      const mm = Math.abs(imageAspect / screenAspect(m, o) - 1);
-      if (mm <= 0.03 && (!best || mm < best.mm)) best = { id, mm };
-    }
+    const gap = deviceGap(DEVICES[id], state.image.width, state.image.height);
+    if (gap <= 0.03 && (!best || gap < best.gap)) best = { id, gap };
   }
   el.switchBtn.hidden = !best;
   if (best) {
@@ -814,6 +948,35 @@ function syncBackground() {
   if (el.bgColor.value.toUpperCase() !== bg.color.toUpperCase()) el.bgColor.value = bg.color.toLowerCase();
 }
 
+function syncShots() {
+  const many = shots.length > 1;
+  el.addBtn.hidden = !shots.length || shots.length >= MAX_SHOTS;
+  el.clearBtn.hidden = el.shots.hidden = el.downloadAllBtn.hidden = !many;
+  if (!busy) el.downloadAllBtn.querySelector('.lbl').textContent = buttonLabel(el.downloadAllBtn);
+  const have = Array.from(el.shots.children);
+  if (!many) { el.shots.textContent = ''; return; }
+  if (have.length !== shots.length || have.some((b, i) => b.shot !== shots[i])) {
+    const focused = have.indexOf(document.activeElement);
+    el.shots.textContent = '';
+    for (const s of shots) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'shot';
+      b.shot = s;
+      b.title = s.name;
+      b.setAttribute('aria-label', s.name);
+      const im = document.createElement('img');
+      im.src = s.thumb;
+      im.alt = '';
+      b.appendChild(im);
+      b.addEventListener('click', () => { if (!busy && state.image !== s) activate(s).catch(() => toast(UNSUPPORTED)); });
+      el.shots.appendChild(b);
+    }
+    if (focused >= 0) el.shots.children[Math.min(focused, shots.length - 1)].focus();
+  }
+  for (const b of el.shots.children) b.setAttribute('aria-pressed', String(b.shot === state.image));
+}
+
 function syncUI() {
   const m = meta();
   pressed(el.devices, 'device', state.deviceId);
@@ -827,6 +990,9 @@ function syncUI() {
   el.orient.hidden = !m.supportsLandscape;
   pressed(el.orient, 'orient', state.orientation);
   pressed(el.fitSeg, 'fit', state.fit);
+  // Under the notch the image already fits edge to edge, so there is nothing to choose.
+  const strip = !!state.image && notchStrip(m, state.image.width, state.image.height) > 0;
+  el.fitSeg.querySelectorAll('button').forEach((b) => { b.disabled = strip; });
   el.glare.checked = !!state.glare;
   el.cleanRow.hidden = !canCleanBar();
   el.cleanBar.checked = state.cleanBar;
@@ -843,6 +1009,7 @@ function syncUI() {
   const fmt = FORMATS.find((f) => f.id === state.format);
   pressed(el.scaleSeg, 'scale', fmt && fmt.fixed ? 1 : state.scale);
   el.scaleSeg.querySelectorAll('button').forEach((b) => { b.disabled = !!(fmt && fmt.fixed); });
+  syncShots();
   el.dropzone.hidden = !!state.image;
   el.fileCard.hidden = !state.image;
   if (state.image) {
@@ -863,7 +1030,7 @@ window.addEventListener('keydown', (e) => {
   const typing = t && (t.tagName === 'INPUT' && !['checkbox', 'range', 'radio', 'button', 'color'].includes(t.type) || t.tagName === 'TEXTAREA' || t.isContentEditable || t.tagName === 'SELECT');
   if (e.key === 'Escape' && !el.saveModal.hidden) { closeSaveModal(); return; }
   if (!el.saveModal.hidden) return;
-  if (typing) return;
+  if (typing || (busy && el.settings.inert)) return;
   const mod = e.metaKey || e.ctrlKey;
   if (mod && !e.shiftKey && e.key.toLowerCase() === 'z' && toastAction) { e.preventDefault(); runToastAction(); return; }
   if (mod && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); doDownload(); return; }
@@ -984,6 +1151,8 @@ window.__mockup = {
     copy.frameCount = stage.frameCount;
     copy.mismatch = mismatch;
     copy.canCleanBar = canCleanBar();
+    copy.shots = shots.map((s) => s.name);
+    copy.openBitmaps = shots.filter((s) => s.bitmap).length;
     copy.params = stage.targetParams();
     copy.usingStub = usingStub;
     return copy;

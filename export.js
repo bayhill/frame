@@ -130,6 +130,73 @@ function isEmbedded() {
   try { return window.self !== window.top; } catch (e) { return true; }
 }
 
+/** "01-home.png": numbered so the set sorts in order, then the screenshot's own name. */
+export function setFileName(i, n, name) {
+  const base = String(name).replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-').trim().slice(0, 80) || 'screenshot';
+  return `${String(i + 1).padStart(Math.max(2, String(n).length), '0')}-${base}.png`;
+}
+
+export async function renderPNG(w, h) {
+  return canvasToBlob(await renderComposite(w, h, { silent: true }));
+}
+
+let crcTable = null;
+function crc32(bytes) {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256).map((_, n) => {
+      for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1;
+      return n;
+    });
+  }
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+/** Store-only ZIP (PNG is already compressed). files: [{ name, blob }] */
+async function zipBlob(files) {
+  const now = new Date();
+  const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const parts = [], central = [];
+  let offset = 0, centralSize = 0;
+  for (const { name, blob } of files) {
+    const nameBytes = new TextEncoder().encode(name);
+    const crc = crc32(new Uint8Array(await blob.arrayBuffer()));
+    // Fields shared by the local and central headers: version, UTF-8 flag, method 0, time, date, crc, sizes, name length
+    const common = (v, o) => {
+      v.setUint16(o, 20, true); v.setUint16(o + 2, 0x0800, true); v.setUint16(o + 4, 0, true);
+      v.setUint16(o + 6, time, true); v.setUint16(o + 8, date, true); v.setUint32(o + 10, crc, true);
+      v.setUint32(o + 14, blob.size, true); v.setUint32(o + 18, blob.size, true); v.setUint16(o + 22, nameBytes.length, true);
+    };
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034B50, true);
+    common(local, 4);
+    const entry = new DataView(new ArrayBuffer(46));
+    entry.setUint32(0, 0x02014B50, true);
+    entry.setUint16(4, 20, true);
+    common(entry, 6);
+    entry.setUint32(42, offset, true);
+    parts.push(local.buffer, nameBytes, blob);
+    central.push(entry.buffer, nameBytes);
+    offset += 30 + nameBytes.length + blob.size;
+    centralSize += 46 + nameBytes.length;
+  }
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054B50, true);
+  end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, centralSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end.buffer], { type: 'application/zip' });
+}
+
+/** Save rendered shots as one ZIP. reduced: { w, h } when the size was cut to fit this device. */
+export async function downloadSet(files, reduced = null) {
+  const st = ctxRef.getState();
+  const name = `mockups-${st.deviceId}-${st.viewId}-${files.length}.zip`;
+  return saveBlob(await zipBlob(files), name, { count: files.length },
+    reduced ? ` Size reduced to ${reduced.w} × ${reduced.h} px to fit this device.` : '');
+}
+
 /**
  * Renders and saves a PNG. Throws on render failure so the caller can show EXPORT_FAILED.
  * Order: hosted downloads capability, then a normal <a download> at top level, then
@@ -139,12 +206,16 @@ export async function downloadPNG(w, h) {
   const canvas = await renderComposite(w, h);
   const W = canvas.width, H = canvas.height;
   const name = exportFileName(W, H);
-  const blob = await canvasToBlob(canvas);
+  return saveBlob(await canvasToBlob(canvas), name, { w: W, h: H });
+}
+
+/** info: what the save modal shows, { w, h } for an image or { count } for a ZIP. */
+async function saveBlob(blob, name, info, note = '') {
   await dlReady;
   if (dlRef) {
     try {
       await dlRef.save({ filename: name, data: blob });
-      ctxRef.toast(`Saved ${name}.`);
+      ctxRef.toast(`Saved ${name}.${note}`);
       return name;
     } catch (e) {
       const code = e && e.code;
@@ -157,7 +228,7 @@ export async function downloadPNG(w, h) {
   if (isEmbedded() && ctxRef.showSaveModal) {
     // A programmatic click inside a sandboxed frame is often refused silently, and after a long
     // render the click's user activation may have expired. The modal's own link gets a fresh click.
-    ctxRef.showSaveModal({ url, blob, name, w: W, h: H });
+    ctxRef.showSaveModal({ url, blob, name, ...info });
     return name;
   }
   const a = document.createElement('a');
@@ -170,13 +241,13 @@ export async function downloadPNG(w, h) {
     a.click();
   } catch (e) {
     a.remove();
-    if (ctxRef.showSaveModal) { ctxRef.showSaveModal({ url, blob, name, w: W, h: H }); return name; }
+    if (ctxRef.showSaveModal) { ctxRef.showSaveModal({ url, blob, name, ...info }); return name; }
     URL.revokeObjectURL(url);
     throw e;
   }
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-  ctxRef.toast(`Saved ${name}.`);
+  ctxRef.toast(`Saved ${name}.${note}`);
   return name;
 }
 

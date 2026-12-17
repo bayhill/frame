@@ -8,6 +8,9 @@ Drop in a screenshot, pick a device and a view, export a high-resolution PNG of 
 - Views: Front, Angled left, Angled right, Isometric, Floating, Flat lay, Free orbit; portrait or landscape
 - Background: transparent, solid colour or gradient; soft drop shadow
 - Export: 1x, 2x or 4x PNG, or copy to clipboard for PowerPoint and Keynote
+- Sets: drop several screenshots, style them once and download them all as a ZIP
+- Clean status bar: 9:41, full signal and a full battery on phone screenshots
+- Screen glare that mirrors the studio lights as you turn the device
 - Exact screen colours (no tone mapping on the screenshot)
 
 ## Run locally

@@ -16,6 +16,16 @@ export function screenAspect(device, orientation) {
   return lw / lh;
 }
 
+/**
+ * A full-screen Mac app sits below the notch, so capturing it gives a 16:10 image and macOS shows a
+ * black strip above it. Returns that strip as a fraction of the screen height, or 0 if this is not one.
+ */
+export function notchStrip(device, w, h) {
+  if (device.kind !== 'laptop') return 0;
+  const strip = 1 - screenAspect(device, 'landscape') / (w / h);
+  return strip > 0.03 && strip < 0.05 ? strip : 0;
+}
+
 function sourceSize(source) {
   return { sw: source.width, sh: source.height };
 }
@@ -134,7 +144,13 @@ export function composeScreenCanvas({ source, device, orientation, fit = 'fill',
   const imageAspect = sw / sh;
   const sAspect = lw / lh;
 
-  if (fit === 'fit') {
+  const strip = notchStrip(device, sw, sh);
+  if (strip) {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, cw, ch);
+    const top = Math.round(strip * ch);
+    ctx.drawImage(source, 0, top, cw, ch - top);
+  } else if (fit === 'fit') {
     const s = Math.min(cw / sw, ch / sh);
     const dw = sw * s, dh = sh * s;
     const ox = (cw - dw) / 2, oy = (ch - dh) / 2;
@@ -171,7 +187,7 @@ export function composeScreenCanvas({ source, device, orientation, fit = 'fill',
     drawStatusBar(ctx, cw, Math.max(cy, 3 * unit), unit, device.id === 'android' ? 'android' : 'iphone', { color: statusBar.ink, level: 1 });
   }
 
-  return { canvas, mismatch: Math.abs(imageAspect / sAspect - 1), imageAspect, screenAspect: sAspect };
+  return { canvas, mismatch: strip ? 0 : Math.abs(imageAspect / sAspect - 1), imageAspect, screenAspect: sAspect };
 }
 
 export function makeScreenTexture(canvas, renderer) {
