@@ -1,0 +1,209 @@
+"""Engineer B: automated acceptance checks 1-11 from SPEC 9.2.
+python3 test/b_accept.py [--query stub] [--quick]
+"""
+import argparse, base64, io, os, re, time
+from playwright.sync_api import sync_playwright
+from PIL import Image
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ap = argparse.ArgumentParser()
+ap.add_argument('--query', default='')
+ap.add_argument('--quick', action='store_true')
+a = ap.parse_args()
+
+def route_cdn(route):
+    m = re.search(r'three@[^/]+/(.*)$', route.request.url)
+    if not m:
+        return route.abort()
+    path = os.path.join(ROOT, 'node_modules', 'three', m.group(1))
+    route.fulfill(path=path, content_type='application/javascript')
+
+def img(url):
+    return Image.open(io.BytesIO(base64.b64decode(url.split(',', 1)[1]))).convert('RGBA')
+
+results = []
+def check(name, ok, info=''):
+    results.append((name, ok))
+    print(('PASS ' if ok else 'FAIL ') + name + ('  ' + str(info) if info else ''))
+
+FLAT = """(hex, w=600, h=1300) => { const c=document.createElement('canvas'); c.width=w; c.height=h; const x=c.getContext('2d');
+ x.fillStyle=hex; x.fillRect(0,0,w,h); return c.toDataURL('image/png'); }"""
+SPLIT = """() => { const c=document.createElement('canvas'); c.width=1600; c.height=740; const x=c.getContext('2d');
+ x.fillStyle='#FF0000'; x.fillRect(0,0,800,740); x.fillStyle='#0000FF'; x.fillRect(800,0,800,740); return c.toDataURL('image/png'); }"""
+
+def bbox_alpha(im, thr=128):
+    al = im.getchannel('A').point(lambda v: 255 if v > thr else 0)
+    return al.getbbox()
+
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path=__import__('os').environ.get('CHROME_PATH') or None, args=[
+        '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
+    pg = b.new_page(viewport={'width': 1440, 'height': 900})
+    errs, hosts = [], set()
+    pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.on('request', lambda r: hosts.add(r.url.split('/')[2]))
+    pg.on('requestfailed', lambda r: errs.append('failed ' + r.url))
+    pg.route('**/cdn.jsdelivr.net/**', route_cdn)
+    t0 = time.time()
+    pg.goto('http://localhost:8765/index.html' + ('?' + a.query if a.query else ''))
+    pg.wait_for_function('window.__mockup && window.__mockup.ready', timeout=30000)
+    pg.evaluate('window.__mockup.ready')
+    dt = time.time() - t0
+    ev = lambda js: pg.evaluate(f'(async () => {{ return {js}; }})()')
+    check('1 ready <5s, no errors, hosts', dt < 5 and not errs and hosts <= {'cdn.jsdelivr.net', 'localhost:8765'}, f'{dt:.2f}s {sorted(hosts)} {errs[:3]}')
+    print('   usingStub', ev('__mockup.getState().usingStub'))
+
+    meta = ev('__mockup.list()')
+    devices, views = meta['devices'], meta['views']
+    ev('__mockup.setShadow(false)')
+    ev("__mockup.setBackground('transparent')")
+    # 2
+    bad = []
+    for d in devices:
+        ev(f'__mockup.setDevice("{d}")')
+        for v in (views if not a.quick else ['front', 'isometric']):
+            ev(f'__mockup.setView("{v}")')
+            ev('__mockup.setShadow(false)')
+            im = img(ev('__mockup.renderToDataURL(800,600)'))
+            c = im.getpixel((400, 300))[3]
+            corners = [im.getpixel(xy)[3] for xy in [(0, 0), (799, 0), (0, 599), (799, 599)]]
+            if c != 255 or any(corners):
+                bad.append((d, v, c, corners))
+    check('2 centre opaque, corners clear', not bad, bad[:5])
+
+    # 6 framing at 1600x1200
+    bad = []
+    for d in devices:
+        ev(f'__mockup.setDevice("{d}")')
+        ev('__mockup.setShadow(false)'); ev('__mockup.setPadding(0.10)')
+        for v in (views if not a.quick else ['front', 'hero']):
+            ev(f'__mockup.setView("{v}")')
+            im = img(ev('__mockup.renderToDataURL(1600,1200)'))
+            bb = bbox_alpha(im)
+            st = ev('__mockup.getState().params')
+            pad = st['padding'] * 1200
+            L, T, R, B = pad, pad, 1600 - pad, 1200 - pad
+            x0, y0, x1, y1 = bb
+            cross = x0 < L - 2 or y0 < T - 2 or x1 > R + 2 or y1 > B + 2
+            touchx = abs(x0 - L) < 0.03 * 1600 and abs(x1 - R) < 0.03 * 1600
+            touchy = abs(y0 - T) < 0.03 * 1200 and abs(y1 - B) < 0.03 * 1200
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            centred = abs(cx - 800) < 0.015 * 1600 and abs(cy - 600) < 0.015 * 1200
+            if cross or not (touchx or touchy) or not centred:
+                bad.append((d, v, bb, round(pad), 'cross' if cross else '', 'notouch' if not (touchx or touchy) else '', 'offc' if not centred else ''))
+    check('6 framing', not bad, bad[:8])
+
+    # 3 colour accuracy and 4 glare alpha
+    bad = []
+    for d in devices:
+        ev(f'__mockup.setDevice("{d}")')
+        ev('__mockup.setView("front")'); ev('__mockup.setShadow(false)')
+        for hexc in ['#C8553D', '#FFFFFF', '#101010']:
+            url = pg.evaluate(f'({FLAT})("{hexc}")')
+            ev(f'__mockup.loadImageFromURL("{url}")')
+            ev('__mockup.setFit("fill")'); ev('__mockup.setGlare(false)')
+            im = img(ev('__mockup.renderToDataURL(800,600)'))
+            tgt = tuple(int(hexc[i:i + 2], 16) for i in (1, 3, 5))
+            px = im.load()
+            # find matching pixels near centre, take centroid
+            xs = ys = n = 0
+            for y in range(0, 600, 3):
+                for x in range(0, 800, 3):
+                    r, g, bb_, al = px[x, y]
+                    if al == 255 and max(abs(r - tgt[0]), abs(g - tgt[1]), abs(bb_ - tgt[2])) <= 2:
+                        xs += x; ys += y; n += 1
+            if n < 100:
+                bad.append((d, hexc, 'no match', n)); continue
+            cx, cy = xs // n, ys // n
+            worst = 0
+            for y in range(cy - 2, cy + 3):
+                for x in range(cx - 2, cx + 3):
+                    r, g, bb_, al = px[x, y]
+                    worst = max(worst, abs(r - tgt[0]), abs(g - tgt[1]), abs(bb_ - tgt[2]), 255 - al)
+            if worst > 2:
+                bad.append((d, hexc, worst, px[cx, cy]))
+            if hexc == '#C8553D':
+                ev('__mockup.setGlare(true)')
+                im2 = img(ev('__mockup.renderToDataURL(800,600)'))
+                if im2.getpixel((cx, cy))[3] != 255:
+                    bad.append((d, 'glare alpha', im2.getpixel((cx, cy))))
+                ev('__mockup.setGlare(false)')
+    check('3/4 colour accuracy + glare alpha', not bad, bad[:6])
+    ev('__mockup.clearImage()')
+
+    # 5 shadow
+    bad = []
+    for d in ['iphone', 'ipad', 'browser']:
+        ev(f'__mockup.setDevice("{d}")'); ev('__mockup.setView("front")')
+        ev('__mockup.setShadow(false)')
+        off = img(ev('__mockup.renderToDataURL(800,600)'))
+        ev('__mockup.setShadow(true, 1)')
+        on = img(ev('__mockup.renderToDataURL(800,600)'))
+        x0, y0, x1, y1 = bbox_alpha(off, 0)
+        below = on.getpixel(((x0 + x1) // 2, min(599, y1 + 6)))[3]
+        if below == 0:
+            bad.append((d, 'no shadow below'))
+        # stray low alpha far from silhouette
+        A = off.getchannel('A')
+        from PIL import ImageFilter
+        sil = A.point(lambda v: 255 if v > 0 else 0).filter(ImageFilter.MaxFilter(13))
+        low = A.point(lambda v: 255 if 1 <= v <= 40 else 0)
+        from PIL import ImageChops
+        stray = ImageChops.subtract(low, sil).getbbox()
+        if stray:
+            bad.append((d, 'stray', stray))
+    check('5 shadow', not bad, bad)
+
+    # 7 orientation
+    ev('__mockup.setDevice("iphone")')
+    ev('__mockup.setShadow(false)')
+    ev('__mockup.setView("landscape")')
+    im = img(ev('__mockup.renderToDataURL(1200,800)'))
+    x0, y0, x1, y1 = bbox_alpha(im)
+    wide = (x1 - x0) > (y1 - y0)
+    url = pg.evaluate(f'({SPLIT})()')
+    ev(f'__mockup.loadImageFromURL("{url}")')
+    st = ev('__mockup.getState()')
+    im = img(ev('__mockup.renderToDataURL(1200,800)'))
+    l = im.getpixel((int(x0 + (x1 - x0) * 0.3), 400)); r = im.getpixel((int(x0 + (x1 - x0) * 0.7), 400))
+    check('7 landscape', wide and l[0] > 200 and l[2] < 60 and r[2] > 200 and r[0] < 60, (st['orientation'], (x0, y0, x1, y1), l, r))
+
+    # 8 fit modes
+    ev('__mockup.setOrientation("portrait")')
+    url = pg.evaluate(f'({FLAT})("#FF0000", 1000, 1000)')
+    ev(f'__mockup.loadImageFromURL("{url}")')
+    st = ev('__mockup.getState()')
+    notice = ev('!document.getElementById("aspectNotice").hidden')
+    ev('__mockup.setFit("fill")')
+    check('8 mismatch notice shown', notice and st['mismatch'] > 0.03, (st['orientation'], st['mismatch']))
+    ev('__mockup.clearImage()')
+
+    # 9 idle
+    f0 = ev('__mockup.getState().frameCount')
+    pg.wait_for_timeout(2000)
+    f1 = ev('__mockup.getState().frameCount')
+    check('9 idle', f0 == f1, (f0, f1))
+
+    # 10 huge
+    try:
+        ev('__mockup.setDevice("iphone")'); ev('__mockup.setView("tilt-left")')
+        t = time.time()
+        im = img(ev('__mockup.renderToDataURL(6400,4800)'))
+        ok = abs(im.size[0] / im.size[1] - 4 / 3) < 0.01
+        lost = ev('document.getElementById("gl").getContext("webgl2").isContextLost()')
+        check('10 big export', ok and not lost, (im.size, f'{time.time() - t:.1f}s'))
+    except Exception as e:
+        check('10 big export', False, str(e)[:200])
+
+    # 11 solid
+    ev('__mockup.setBackground("#2F5D7C")')
+    im = img(ev('__mockup.renderToDataURL(800,600)'))
+    cs = [im.getpixel(xy) for xy in [(0, 0), (799, 0), (0, 599), (799, 599)]]
+    check('11 solid bg', all(c == (0x2F, 0x5D, 0x7C, 255) for c in cs), cs)
+    ev("__mockup.setBackground('transparent')")
+    ev('__mockup.setShadow(true, 1)')
+    print('errors:', errs[:5])
+    b.close()
+
+print(f"{sum(1 for _, ok in results if ok)}/{len(results)} passed")

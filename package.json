@@ -1,0 +1,16 @@
+{
+  "name": "frame-mockup",
+  "version": "0.2.0",
+  "description": "Browser-based 3D device mockup generator (three.js, procedural devices)",
+  "scripts": {
+    "serve": "python3 -m http.server 8765",
+    "test": "python3 test/b_accept.py",
+    "shots": "python3 test/shoot.py --ui --out test/out"
+  },
+  "author": "Emil Bergwik",
+  "license": "MIT",
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "private": true
+}

@@ -1,0 +1,8 @@
+<!doctype html><html><body><canvas id=c width=200 height=100></canvas>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const r=new THREE.WebGLRenderer({canvas:document.getElementById('c')});
+r.setClearColor(0xff0000);r.render(new THREE.Scene(),new THREE.PerspectiveCamera());
+window.done=r.getContext().getParameter(r.getContext().VERSION);
+</script></body></html>

@@ -1,0 +1,23 @@
+# Frame
+
+Drop in a screenshot, pick a device and a view, export a high-resolution PNG of a realistic 3D device mockup. Free, runs entirely in the browser.
+
+![All devices and views](docs/renders/all-devices-all-views.png)
+
+- Devices: iPhone, Android phone, iPad, MacBook, browser window, each in several finishes
+- Views: Front, Angled left, Angled right, Isometric, Floating, Flat lay, Free orbit; portrait or landscape
+- Background: transparent, solid colour or gradient; soft drop shadow
+- Export: 1x, 2x or 4x PNG, or copy to clipboard for PowerPoint and Keynote
+- Exact screen colours (no tone mapping on the screenshot)
+
+## Run locally
+```
+npm install
+npm run serve
+```
+Open http://localhost:8765/index.html. No build step: edit the `.js` files and reload.
+
+See `CLAUDE.md` for architecture, tests and open items.
+
+## Licence
+MIT, see [LICENSE](LICENSE).

@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frame: device mockups</title>
+<meta name="claude:search" content="A device mockup generator: drop in a screenshot, pick an iPhone, Android phone, iPad, MacBook or browser window, choose a straight, angled, isometric or floating view, and export a high-resolution PNG. Realistic 3D devices rendered in the browser with soft shadows, transparent or coloured backgrounds and copy to clipboard. Similar to Mockuphone, Rotato or Shots.">
+<meta name="color-scheme" content="light dark">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<style>
+:root {
+  --bg:#F4F3F0; --panel:#FBFAF8; --stage:#ECEBE7; --line:#E2E0DB; --line-strong:#CFCCC5;
+  --text:#1B1C1E; --text-2:#6B6E73; --accent:#2F6B55; --accent-weak:#E3EEE9; --danger:#B4452F;
+  --radius:10px; --radius-sm:6px;
+  --font:-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif;
+  --checker-a:#F6F6F4; --checker-b:#E9E9E6;
+  --control:#FFFFFF; --hover:#F1F0EC; --on-accent:#FFFFFF; --ring:rgba(0,0,0,0.12);
+  --t:120ms;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg:#17181A; --panel:#1E1F22; --stage:#121315; --line:#2C2E32; --line-strong:#3A3D42;
+  --text:#EDEDEE; --text-2:#9A9DA3; --accent:#6FB79C; --accent-weak:#22332D;
+  --checker-a:#232427; --checker-b:#1B1C1F;
+  --control:#25262A; --hover:#2A2C30; --on-accent:#0F1412; --ring:rgba(255,255,255,0.16);
+} }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 13px/1.4 var(--font); color: var(--text); background: var(--bg);
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+/* ---------- layout ---------- */
+.app { display: grid; grid-template-columns: 336px minmax(0, 1fr); height: 100vh; height: 100dvh; }
+.sidebar {
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--panel); border-right: 1px solid var(--line);
+}
+.sidebar-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 20px 8px; scrollbar-width: thin; }
+.stage { position: relative; min-width: 0; min-height: 0; background: var(--stage); overflow: hidden; }
+
+/* ---------- brand ---------- */
+.brand { display: flex; align-items: center; gap: 12px; padding: 16px 0 14px; border-bottom: 1px solid var(--line); }
+.brand-mark { width: 32px; height: 32px; border-radius: 8px; background: var(--text); display: grid; place-items: center; flex: none; }
+.brand h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.brand p { margin: 1px 0 0; color: var(--text-2); font-size: 12px; }
+
+/* ---------- sections ---------- */
+.sec { padding: 14px 0 14px; border-bottom: 1px solid var(--line); }
+.sec:last-child { border-bottom: 0; }
+.sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; margin-bottom: 8px; }
+.sec-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
+.sub { font-size: 12px; color: var(--text-2); }
+.row { display: flex; align-items: center; gap: 8px; }
+.stack > * + * { margin-top: 10px; }
+
+/* ---------- dropzone ---------- */
+.dropzone {
+  height: 72px; border: 1.5px dashed var(--line-strong); border-radius: var(--radius);
+  display: flex; align-items: center; gap: 12px;
+  text-align: left; padding: 0 16px; cursor: pointer; background: transparent;
+  transition: border-color var(--t), background var(--t);
+}
+.dropzone .dz-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dropzone:hover, .dropzone.over { border-color: var(--accent); background: var(--accent-weak); }
+.dropzone svg { color: var(--text-2); flex: none; }
+.dropzone strong { font-weight: 600; font-size: 13px; }
+.dropzone .dz-text > span { color: var(--text-2); font-size: 12px; line-height: 1.35; }
+
+.file-card { display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--control); }
+.file-thumb { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; background: var(--stage); flex: none; border: 1px solid var(--line); }
+.file-meta { flex: 1; min-width: 0; }
+.file-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-size { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.file-actions { display: flex; gap: 2px; }
+
+.notice { margin-top: 10px; padding: 10px 12px; border-radius: var(--radius); background: var(--bg); border: 1px solid var(--line); font-size: 12px; }
+.notice p { margin: 0 0 8px; color: var(--text); }
+.notice .row { flex-wrap: wrap; }
+
+/* ---------- buttons & controls ---------- */
+.btn {
+  height: 32px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong);
+  background: var(--control); display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  font-weight: 500; transition: background var(--t), border-color var(--t), color var(--t), opacity var(--t);
+}
+.btn:hover { background: var(--hover); }
+.btn:disabled { opacity: 0.55; cursor: default; }
+.btn.small { height: 28px; padding: 0 10px; font-size: 12px; }
+.btn.primary { background: var(--text); border-color: var(--text); color: var(--panel); font-weight: 600; }
+.btn.primary:hover { background: color-mix(in srgb, var(--text) 86%, var(--panel)); }
+.btn.block { width: 100%; }
+.btn-text { height: 28px; padding: 0 6px; border: 0; background: none; color: var(--text-2); border-radius: var(--radius-sm); font-size: 12px; font-weight: 500; transition: color var(--t), background var(--t); }
+.btn-text:hover { color: var(--text); background: var(--hover); }
+.btn-text.danger:hover { color: var(--danger); }
+
+.seg { display: flex; padding: 2px; gap: 2px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
+.seg button {
+  flex: 1; height: 28px; border: 1.5px solid transparent; border-radius: var(--radius-sm); background: transparent;
+  color: var(--text-2); font-weight: 500; transition: background var(--t), color var(--t), border-color var(--t);
+}
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed="true"] { background: var(--control); color: var(--text); border-color: var(--line); box-shadow: 0 1px 0 rgba(0,0,0,0.02); }
+.seg.mini { padding: 1px; gap: 1px; border-radius: 7px; }
+.seg.mini button { height: 24px; padding: 0 8px; font-size: 12px; flex: none; border-width: 1px; }
+.icon-btn { width: 28px; height: 28px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); flex: none; transition: color var(--t), background var(--t); }
+.icon-btn:hover { color: var(--text); background: var(--hover); }
+
+.devices { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+.dev {
+  height: 60px; padding: 5px 0 6px; border: 1.5px solid var(--line); border-radius: var(--radius); background: var(--control);
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; min-width: 0;
+  transition: border-color var(--t), background var(--t);
+}
+.dev:hover { border-color: var(--line-strong); }
+.dev svg { width: 32px; height: 32px; color: var(--text-2); transition: color var(--t); }
+.dev span { font-size: 11px; font-weight: 500; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-weak); }
+.dev[aria-pressed="true"] svg { color: var(--accent); }
+
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.swatch {
+  width: 24px; height: 24px; border-radius: 50%; padding: 0; border: 0; position: relative;
+  box-shadow: inset 0 0 0 1px var(--ring); transition: transform var(--t);
+}
+.swatch:hover { transform: scale(1.08); }
+.swatch[aria-pressed="true"]::after {
+  content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid var(--accent);
+}
+.swatch-name { margin-left: 4px; color: var(--text-2); font-size: 12px; }
+.swatches.compact { gap: 8px; flex-wrap: nowrap; }
+.swatches.compact .swatch { width: 20px; height: 20px; }
+.swatches.compact .swatch[aria-pressed="true"]::after { inset: -3.5px; }
+.colour-name { color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  height: 30px; padding: 0 10px; border-radius: 15px; border: 1.5px solid var(--line); background: var(--control);
+  font-weight: 500; transition: border-color var(--t), background var(--t), color var(--t);
+}
+.chip:hover { border-color: var(--line-strong); }
+.chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-weak); color: var(--text); }
+.chip kbd { font: inherit; font-size: 10px; color: var(--text-2); margin-left: 5px; opacity: 0.8; }
+
+.text-input, .select {
+  height: 32px; width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--line-strong);
+  background: var(--control); padding: 0 10px; transition: border-color var(--t);
+}
+.text-input:focus, .select:focus { border-color: var(--accent); }
+.select { appearance: none; -webkit-appearance: none; padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236B6E73' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 11px center; }
+
+.check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.check input { margin: 2px 0 0; width: 16px; height: 16px; accent-color: var(--accent); flex: none; }
+.check b { font-weight: 500; display: block; }
+.check small { color: var(--text-2); font-size: 12px; display: block; margin-top: 1px; }
+
+.switch { position: relative; width: 34px; height: 20px; flex: none; }
+.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+.switch span { position: absolute; inset: 0; border-radius: 10px; background: var(--line-strong); transition: background var(--t); }
+.switch span::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.18); transition: transform var(--t); }
+.switch input:checked + span { background: var(--accent); }
+.switch input:checked + span::after { transform: translateX(14px); }
+.switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.range-row { display: grid; grid-template-columns: 64px 1fr 40px; align-items: center; gap: 10px; height: 32px; }
+.range-row output { text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; font-size: 12px; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 20px; background: transparent; margin: 0; }
+input[type=range]::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(var(--accent), var(--accent)) 0 / var(--fill, 50%) 100% no-repeat, var(--line-strong); }
+input[type=range]::-moz-range-track { height: 3px; border-radius: 2px; background: var(--line-strong); }
+input[type=range]::-moz-range-progress { height: 3px; border-radius: 2px; background: var(--accent); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6.5px; border-radius: 50%; background: #fff; border: 1px solid var(--line-strong); box-shadow: 0 1px 2px rgba(0,0,0,0.15); }
+input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 1px solid var(--line-strong); }
+input[type=range]:disabled { opacity: 0.45; }
+
+.bg-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.color-input { width: 32px; height: 32px; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--control); cursor: pointer; }
+.color-input::-webkit-color-swatch-wrapper { padding: 3px; }
+.color-input::-webkit-color-swatch { border: 0; border-radius: 3px; }
+.color-input::-moz-color-swatch { border: 0; border-radius: 3px; }
+.gradients { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.grad { aspect-ratio: 1; border-radius: 8px; border: 0; padding: 0; position: relative; box-shadow: inset 0 0 0 1px var(--ring); }
+.grad[aria-pressed="true"]::after { content: ""; position: absolute; inset: -4px; border-radius: 11px; border: 1.5px solid var(--accent); }
+
+/* ---------- export block ---------- */
+.export { padding: 12px 20px 16px; border-top: 1px solid var(--line); background: var(--panel); }
+.export .sec-head { margin-bottom: 8px; }
+.export .size-line { color: var(--text-2); font-size: 12px; white-space: nowrap; }
+.export .size-line b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; margin-left: 4px; }
+.export .actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 10px; }
+.export .btn { height: 34px; }
+.spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.8s linear infinite; display: none; }
+.busy .spinner { display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- stage ---------- */
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: opacity 80ms ease; }
+#gl { cursor: grab; touch-action: none; }
+#gl:active { cursor: grabbing; }
+.stage.dip canvas { opacity: 0; }
+.frame-bg { position: absolute; pointer-events: none; }
+.frame-bg.checker {
+  background-color: var(--checker-a);
+  background-image:
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%),
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
+  background-size: 20px 20px; background-position: 0 0, 10px 10px;
+}
+.frame-outline { position: absolute; pointer-events: none; outline: 1px solid color-mix(in srgb, var(--text) 10%, transparent); }
+.overlay-badge {
+  position: absolute; bottom: 12px; left: 14px; pointer-events: none;
+  font-size: 11px; font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums;
+  padding: 4px 8px; border-radius: 6px; background: color-mix(in srgb, var(--panel) 78%, transparent);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.overlay-badge:empty { display: none; }
+.overlay-hint { left: auto; right: 14px; transition: opacity 400ms ease; display: flex; align-items: center; gap: 6px; }
+.overlay-hint.gone { opacity: 0; }
+.loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-2); font-size: 12px; pointer-events: none; transition: opacity 300ms ease; }
+.loading.done { opacity: 0; }
+.stage-error { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; z-index: 5; background: var(--stage); }
+.stage-error > div { max-width: 340px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.stage-error svg { color: var(--text-2); margin-bottom: 6px; }
+.stage-error h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.stage-error p { margin: 0 0 10px; color: var(--text-2); }
+.boot-failed .sidebar-scroll, .boot-failed .export > * { opacity: 0.5; }
+.boot-failed .sidebar-scroll, .boot-failed .export { pointer-events: none; }
+
+/* ---------- drop overlay, toast, modal ---------- */
+.drop-overlay {
+  position: fixed; inset: 0; z-index: 50; display: none; place-items: center; pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 72%, transparent); backdrop-filter: blur(2px);
+}
+.drop-overlay.show { display: grid; }
+.drop-overlay div {
+  position: absolute; inset: 16px; border: 2px dashed var(--accent); border-radius: 16px;
+  display: grid; place-items: center; font-size: 16px; font-weight: 600; color: var(--accent);
+}
+.toast {
+  position: fixed; left: 50%; bottom: 24px; z-index: 60; transform: translate(-50%, 12px); opacity: 0;
+  padding: 10px 16px; border-radius: 10px; background: var(--text); color: var(--panel); font-weight: 500;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.18); pointer-events: none; transition: opacity 160ms ease, transform 160ms ease;
+  max-width: calc(100vw - 32px); text-align: center;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.modal { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; background: rgba(15,16,18,0.45); padding: 24px; }
+.modal-card { background: var(--panel); border-radius: 14px; padding: 18px; width: min(640px, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 14px; border: 1px solid var(--line); overflow: auto; }
+.modal-card img { max-width: 100%; max-height: min(52vh, 480px); min-height: 0; object-fit: contain; border-radius: 8px; align-self: center; border: 1px solid var(--line);
+  background-color: var(--checker-a);
+  background-image: linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%), linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
+  background-size: 20px 20px; background-position: 0 0, 10px 10px; }
+.modal-card header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.modal-card h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.modal-card p { margin: 0; color: var(--text-2); }
+.modal-meta { margin-top: 2px !important; font-size: 12px; font-variant-numeric: tabular-nums; word-break: break-all; }
+.modal-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.modal-actions .btn { height: 34px; text-decoration: none; }
+.modal-hint { font-size: 12px; }
+
+/* ---------- narrow ---------- */
+@media (max-width: 859px) {
+  body { overflow: auto; }
+  .app { display: flex; flex-direction: column; height: auto; }
+  .stage { order: -1; position: sticky; top: 0; z-index: 10; height: 40vh; height: 40svh; min-height: 260px; flex: none; border-bottom: 1px solid var(--line); }
+  .sidebar { border-right: 0; }
+  .sidebar-scroll { overflow: visible; padding: 0 16px 8px; }
+  .export { position: sticky; bottom: 0; z-index: 5; padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); box-shadow: 0 -1px 0 var(--line); border-top: 0; }
+  .brand { padding-top: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation-duration: 0s !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" aria-label="Settings">
+    <div class="sidebar-scroll">
+      <header class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 18 18"><rect x="5" y="1.5" width="8" height="15" rx="2.2" fill="none" stroke="var(--panel)" stroke-width="1.5"/><rect x="7.5" y="3.4" width="3" height="1" rx="0.5" fill="var(--panel)"/></svg>
+        </div>
+        <div>
+          <h1>Frame</h1>
+          <p>Device mockups from your screenshots</p>
+        </div>
+      </header>
+
+      <section class="sec" aria-labelledby="l-shot">
+        <div class="sec-head"><span class="label" id="l-shot">Screenshot</span></div>
+        <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-describedby="dz-sub">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4m0 0l-4 4m4-4l4 4"/><path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3"/></svg>
+          <div class="dz-text">
+            <strong>Drop a screenshot here</strong>
+            <span id="dz-sub">or click to browse.<span id="pasteHint"> You can also paste with <span id="pasteKey">Cmd+V</span>.</span></span>
+          </div>
+        </div>
+        <div class="file-card" id="fileCard" hidden>
+          <img class="file-thumb" id="fileThumb" alt="">
+          <div class="file-meta">
+            <div class="file-name" id="fileName"></div>
+            <div class="file-size" id="fileSize"></div>
+          </div>
+          <div class="file-actions">
+            <button class="btn-text" id="replaceBtn" type="button">Replace</button>
+            <button class="btn-text danger" id="removeBtn" type="button">Remove</button>
+          </div>
+        </div>
+        <div class="notice" id="aspectNotice" hidden role="status">
+          <p id="aspectText"></p>
+          <div class="row">
+            <div class="seg" style="flex:1" role="group" aria-label="Screen fit">
+              <button type="button" data-fit="fill">Fill</button>
+              <button type="button" data-fit="fit">Fit</button>
+            </div>
+            <button class="btn small" id="switchBtn" type="button" hidden></button>
+          </div>
+        </div>
+        <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" hidden>
+      </section>
+
+      <section class="sec" aria-labelledby="l-dev">
+        <div class="sec-head">
+          <span class="label" id="l-dev">Device</span>
+          <div class="sec-tools">
+            <span class="colour-name" id="colourName" aria-hidden="true"></span>
+            <div class="swatches compact" id="swatches" role="group" aria-label="Colour"></div>
+          </div>
+        </div>
+        <div class="devices" id="devices" role="group" aria-labelledby="l-dev"></div>
+      </section>
+
+      <section class="sec" id="secAddress" aria-labelledby="l-addr" hidden>
+        <div class="sec-head"><label class="label" id="l-addr" for="urlInput">Address</label></div>
+        <input class="text-input" id="urlInput" type="text" maxlength="40" spellcheck="false" autocomplete="off" value="yourproduct.com">
+      </section>
+
+      <section class="sec" aria-labelledby="l-view">
+        <div class="sec-head">
+          <span class="label" id="l-view">View</span>
+          <div class="sec-tools">
+            <div class="seg mini" id="orient" role="group" aria-label="Orientation">
+              <button type="button" data-orient="portrait">Portrait</button>
+              <button type="button" data-orient="landscape">Landscape</button>
+            </div>
+            <button class="icon-btn" id="resetView" type="button" aria-label="Reset view" title="Reset view (R)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v4.5h4.5"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="chips" id="views" role="group" aria-labelledby="l-view"></div>
+      </section>
+
+      <section class="sec" aria-labelledby="l-screen">
+        <div class="sec-head"><span class="label" id="l-screen">Screen</span></div>
+        <div class="stack">
+          <div class="seg" id="fitSeg" role="group" aria-label="Screen fit">
+            <button type="button" data-fit="fill">Fill</button>
+            <button type="button" data-fit="fit">Fit</button>
+          </div>
+          <label class="check"><input type="checkbox" id="glare"><span><b>Screen glare</b><small>Adds a soft highlight. Leave off for exact colours.</small></span></label>
+        </div>
+      </section>
+
+      <section class="sec" aria-labelledby="l-bg">
+        <div class="sec-head"><span class="label" id="l-bg">Background</span></div>
+        <div class="stack">
+          <div class="seg" id="bgSeg" role="group" aria-labelledby="l-bg">
+            <button type="button" data-bg="transparent">Transparent</button>
+            <button type="button" data-bg="solid">Colour</button>
+            <button type="button" data-bg="gradient">Gradient</button>
+          </div>
+          <div class="bg-row" id="solidRow" hidden>
+            <input type="color" class="color-input" id="bgColor" aria-label="Custom background colour" value="#f4f3f0">
+            <div class="swatches" id="solidSwatches"></div>
+          </div>
+          <div class="gradients" id="gradients" hidden></div>
+        </div>
+      </section>
+
+      <section class="sec" aria-labelledby="l-shadow">
+        <div class="sec-head">
+          <span class="label" id="l-shadow">Shadow</span>
+          <label class="switch" title="Shadow"><input type="checkbox" id="shadowOn" aria-label="Shadow" checked><span></span></label>
+        </div>
+        <div class="range-row">
+          <label for="shadowStrength" class="sub">Strength</label>
+          <input type="range" id="shadowStrength" min="0" max="150" step="1" value="100">
+          <output id="shadowOut">100%</output>
+        </div>
+      </section>
+
+      <section class="sec" aria-labelledby="l-layout">
+        <div class="sec-head"><span class="label" id="l-layout">Layout</span></div>
+        <div class="stack">
+          <div class="range-row" style="grid-template-columns: 64px 1fr">
+            <label for="format" class="sub">Canvas</label>
+            <select class="select" id="format"></select>
+          </div>
+          <div class="range-row">
+            <label for="padding" class="sub">Padding</label>
+            <input type="range" id="padding" min="4" max="25" step="1" value="10">
+            <output id="paddingOut">10%</output>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="export" role="group" aria-labelledby="l-export">
+      <div class="sec-head"><span class="label" id="l-export">Export</span><span class="size-line">PNG<b id="sizeLine"></b></span></div>
+      <div class="seg" id="scaleSeg" role="group" aria-label="Export scale">
+        <button type="button" data-scale="1">1×</button>
+        <button type="button" data-scale="2">2×</button>
+        <button type="button" data-scale="4">4×</button>
+      </div>
+      <div class="actions">
+        <button class="btn primary block" id="downloadBtn" type="button"><span class="spinner" aria-hidden="true"></span><span class="lbl">Download PNG</span></button>
+        <button class="btn" id="copyBtn" type="button"><span class="spinner" aria-hidden="true"></span><span class="lbl">Copy image</span></button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="stage" id="stage" aria-label="Preview">
+    <div class="frame-bg checker" id="frameBg"></div>
+    <canvas id="shadow" aria-hidden="true"></canvas>
+    <canvas id="gl" aria-label="Device preview. Drag to orbit, double-click to reset."></canvas>
+    <div class="frame-outline" id="frameOutline"></div>
+    <div class="overlay-badge" id="sizeBadge"></div>
+    <div class="overlay-badge overlay-hint" id="orbitHint">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 4 0 0018 0"/><path d="M17 14l4-2-1-4"/></svg>
+      Drag to orbit
+    </div>
+    <div class="loading" id="loading">Preparing preview</div>
+    <div class="stage-error" id="stageError" role="alert" hidden>
+      <div>
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M12 8.5v4"/><path d="M12 15.6v.1"/></svg>
+        <h2 id="stageErrorTitle">The device models could not be loaded.</h2>
+        <p id="stageErrorText">Reload to try again.</p>
+        <button class="btn" type="button" id="reloadBtn" onclick="location.reload()">Reload</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="drop-overlay" id="dropOverlay" aria-hidden="true"><div>Drop to place on screen</div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="modal" id="saveModal" hidden role="dialog" aria-modal="true" aria-labelledby="saveTitle" aria-describedby="saveMeta">
+  <div class="modal-card">
+    <header>
+      <div><h2 id="saveTitle">Your image is ready</h2><p class="modal-meta" id="saveMeta"></p></div>
+      <button class="icon-btn" id="saveClose" type="button" aria-label="Close">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <img id="saveImg" alt="Exported mockup">
+    <div class="modal-actions">
+      <a class="btn primary" id="saveLink" href="#" download>Download PNG</a>
+      <button class="btn" id="saveCopy" type="button">Copy image</button>
+    </div>
+    <p class="modal-hint" id="saveHint">If the download does not start, right-click the image and choose Save image.</p>
+  </div>
+</div>
+
+<script>
+// Boot failure handling. app.js sets window.__frameBooted once the preview is running.
+(function () {
+  var shown = false;
+  window.__frameBootError = function (err, kind) {
+    if (window.__frameBooted || shown) return;
+    shown = true;
+    if (err) console.error('Frame could not start:', err);
+    var box = document.getElementById('stageError');
+    var title = document.getElementById('stageErrorTitle'), text = document.getElementById('stageErrorText');
+    if (kind === 'webgl') {
+      title.textContent = 'This browser could not start 3D rendering.';
+      text.textContent = 'Turn on hardware acceleration or try another browser, then reload.';
+    } else if (kind === 'preview') {
+      title.textContent = 'The preview could not be started.';
+      text.textContent = 'Reload to try again.';
+    }
+    if (box) box.hidden = false;
+    var l = document.getElementById('loading');
+    if (l) l.remove();
+    document.documentElement.classList.add('boot-failed');
+  };
+  window.addEventListener('error', function (e) {
+    if (!window.__frameBooted && e && e.error) window.__frameBootError(e.error, 'preview');
+  });
+  setTimeout(function () {
+    if (!window.__frameBooted) window.__frameBootError(new Error('Timed out while loading.'));
+  }, 30000);
+})();
+</script>
+<script type="module" src="./app.js" onerror="window.__frameBootError(new Error('app.js or one of its modules failed to load.'))"></script>
+</body>
+</html>

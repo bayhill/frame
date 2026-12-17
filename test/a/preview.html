@@ -1,0 +1,157 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>devices preview</title>
+<script type="importmap">
+{ "imports": {
+  "three": "/node_modules/three/build/three.module.js",
+  "three/addons/": "/node_modules/three/examples/jsm/"
+} }
+</script>
+<style>body{margin:0;background:#ccc}</style>
+</head><body>
+<canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { DEVICES, DEVICE_ORDER, buildDevice } from '/devices.js';
+
+const DEG = Math.PI/180;
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true, premultipliedAlpha:true, preserveDrawingBuffer:true });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.setPixelRatio(1);
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.85;
+const key = new THREE.DirectionalLight(0xffffff, 1.5);
+const rim = new THREE.DirectionalLight(0xffffff, 0.7);
+scene.add(key, rim, key.target, rim.target);
+const camera = new THREE.PerspectiveCamera(22, 1, 1, 5000);
+const rollGroup = new THREE.Group(), poseGroup = new THREE.Group(), orientGroup = new THREE.Group();
+scene.add(rollGroup); rollGroup.add(poseGroup); poseGroup.add(orientGroup);
+
+function testPattern(w, h, label) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0,0,0,h); grd.addColorStop(0,'#2F5D7C'); grd.addColorStop(1,'#C8553D');
+  g.fillStyle = grd; g.fillRect(0,0,w,h);
+  g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = Math.max(1, w/400);
+  const step = Math.min(w,h)/8;
+  for (let x=0;x<=w;x+=step){g.beginPath();g.moveTo(x,0);g.lineTo(x,h);g.stroke();}
+  for (let y=0;y<=h;y+=step){g.beginPath();g.moveTo(0,y);g.lineTo(w,y);g.stroke();}
+  g.fillStyle = '#FF0000'; g.fillRect(0, h*0.45, w*0.08, h*0.1);   // red marker on the LEFT edge
+  g.fillStyle = '#00C853'; g.fillRect(w*0.92, h*0.45, w*0.08, h*0.1); // green marker on the RIGHT edge
+  const s = Math.min(w,h);
+  g.fillStyle = '#fff'; g.textAlign='center'; g.textBaseline='middle';
+  g.font = `bold ${s*0.16}px sans-serif`; g.fillText('TOP', w/2, h*0.14);
+  g.font = `bold ${s*0.08}px sans-serif`; g.fillText(label, w/2, h*0.5);
+  g.font = `bold ${s*0.07}px sans-serif`;
+  g.textAlign='left'; g.textBaseline='top'; g.fillText('TL', s*0.06, s*0.06);
+  g.textAlign='right'; g.fillText('TR', w-s*0.06, s*0.06);
+  g.textBaseline='bottom'; g.fillText('BR', w-s*0.06, h-s*0.06);
+  g.textAlign='left'; g.fillText('BL', s*0.06, h-s*0.06);
+  g.strokeStyle='#fff'; g.lineWidth = s*0.01; g.strokeRect(g.lineWidth/2, g.lineWidth/2, w-g.lineWidth, h-g.lineWidth);
+  const sw = ['#C8553D','#E0A458','#EFE6D5','#6B8F71','#2F5D7C','#3C3A52','#E8B4A6','#59626B'];
+  sw.forEach((col,i)=>{ g.fillStyle=col; g.fillRect(w*0.1 + i*w*0.1, h*0.62, w*0.09, h*0.08); });
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+
+let current = null, currentTex = null;
+function fit(points, az, el, fov, fw, fh, pad=0.1) {
+  const fwd = new THREE.Vector3(-Math.sin(az)*Math.cos(el), -Math.sin(el), -Math.cos(az)*Math.cos(el));
+  const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0,1,0)).normalize();
+  const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
+  const padPx = pad*Math.min(fw,fh);
+  const t = Math.tan(fov*DEG/2);
+  const ty = t*(1-2*padPx/fh), tx = t*(fw/fh)*(1-2*padPx/fw);
+  const box = new THREE.Box3().setFromPoints(points);
+  const T = box.getCenter(new THREE.Vector3());
+  let d = 0;
+  for (let k=0;k<4;k++){
+    d = -Infinity;
+    for (const p of points){ const q=p.clone().sub(T); const a=q.dot(right), b=q.dot(up), c=q.dot(fwd); d=Math.max(d, Math.max(Math.abs(a)/tx, Math.abs(b)/ty)-c); }
+    let minx=1e9,maxx=-1e9,miny=1e9,maxy=-1e9;
+    for (const p of points){ const q=p.clone().sub(T); const a=q.dot(right), b=q.dot(up), c=q.dot(fwd); const x=a/(d+c), y=b/(d+c); minx=Math.min(minx,x);maxx=Math.max(maxx,x);miny=Math.min(miny,y);maxy=Math.max(maxy,y);}
+    const cx=(minx+maxx)/2, cy=(miny+maxy)/2;
+    T.addScaledVector(right, cx*d).addScaledVector(up, cy*d);
+  }
+  camera.position.copy(T).addScaledVector(fwd, -d); camera.up.set(0,1,0); camera.lookAt(T);
+  let R=0; for (const p of points) R=Math.max(R,p.distanceTo(T));
+  camera.near=Math.max(1,d-1.3*R); camera.far=d+1.3*R; camera.fov=fov; camera.aspect=fw/fh; camera.updateProjectionMatrix();
+  key.position.copy(camera.position).addScaledVector(right,-0.55*d).addScaledVector(up,0.85*d); key.target.position.copy(T);
+  rim.position.copy(T).addScaledVector(fwd,0.8*d).addScaledVector(right,0.9*d).addScaledVector(up,0.4*d); rim.target.position.copy(T);
+}
+
+window.build = (id, colorId, url) => {
+  if (current) { current.dispose(); }
+  if (currentTex) currentTex.dispose();
+  const before = renderer.info.memory.geometries;
+  const d = DEVICES[id];
+  const k = Math.min(1, 1600/Math.max(d.screen.px.w, d.screen.px.h));
+  currentTex = testPattern(Math.round(d.screen.px.w*k), Math.round(d.screen.px.h*k), id.toUpperCase());
+  current = buildDevice(id, { colorId, screenTexture: currentTex, urlText: url });
+  orientGroup.add(current.group);
+  const b = new THREE.Box3().setFromObject(current.group, true);
+  const c = b.getCenter(new THREE.Vector3());
+  return { centre:[c.x,c.y,c.z].map(v=>+v.toFixed(3)), size: current.boundsSize.toArray().map(v=>+v.toFixed(2)), ground: current.groundShadow, framePoints: current.framePoints.length, uvCheck: uvCheck(current.screenMesh) };
+};
+function uvCheck(mesh){
+  const pos = mesh.geometry.attributes.position, uv = mesh.geometry.attributes.uv;
+  let minU=1,maxU=0,minV=1,maxV=0, ok=true;
+  for (let i=0;i<pos.count;i++){ minU=Math.min(minU,uv.getX(i)); maxU=Math.max(maxU,uv.getX(i)); minV=Math.min(minV,uv.getY(i)); maxV=Math.max(maxV,uv.getY(i)); }
+  return [minU,maxU,minV,maxV].map(v=>+v.toFixed(4));
+}
+window.shot = ({ az=0, el=0, roll=0, rx=0, fov=22, w=900, h=900, landscape=false, bg='#D6D4CF', glare=false }) => {
+  renderer.setSize(w, h, false);
+  renderer.setClearColor(new THREE.Color(bg), 1);
+  rollGroup.rotation.z = roll*DEG; poseGroup.rotation.x = rx*DEG; orientGroup.rotation.z = landscape ? Math.PI/2 : 0;
+  current.setGlare(glare);
+  scene.updateMatrixWorld(true);
+  const pts = current.framePoints.map(p => current.group.localToWorld(p.clone()));
+  fit(pts, az*DEG, el*DEG, fov, w, h, 0.06);
+  renderer.render(scene, camera);
+  return canvas.toDataURL('image/png');
+};
+window.disposeCheck = () => {
+  const g0 = renderer.info.memory.geometries, t0 = renderer.info.memory.textures;
+  const res = {};
+  for (const id of DEVICE_ORDER) {
+    if (current) { current.dispose(); current=null; }
+    renderer.render(scene, camera);
+    const base = renderer.info.memory.geometries, baseT = renderer.info.memory.textures;
+    const dv = buildDevice(id, {}); orientGroup.add(dv.group);
+    renderer.render(scene, camera);
+    const mid = renderer.info.memory.geometries;
+    dv.dispose(); renderer.render(scene, camera);
+    res[id] = { base, mid, after: renderer.info.memory.geometries, texBase: baseT, texAfter: renderer.info.memory.textures };
+  }
+  return res;
+};
+window.colourCheck = (id, hex) => {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+  const g = c.getContext('2d'); g.fillStyle = hex; g.fillRect(0,0,64,128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  if (current) current.dispose();
+  const t0 = performance.now();
+  current = buildDevice(id, { screenTexture: t });
+  const buildMs = performance.now() - t0;
+  orientGroup.add(current.group);
+  const az = 0, el = id === 'macbook' ? 5 : 0;
+  shot({ az, el, w: 600, h: 600 });
+  // project the screen centre
+  const sm = current.screenMesh; sm.geometry.computeBoundingBox();
+  const p = sm.geometry.boundingBox.getCenter(new THREE.Vector3()); sm.localToWorld(p); p.project(camera);
+  const x = Math.round((p.x+1)/2*600), y = Math.round((1-p.y)/2*600);
+  const gl = renderer.getContext(); const px = new Uint8Array(4);
+  gl.readPixels(x, 600-y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  current.setGlare(true); renderer.render(scene, camera);
+  const px2 = new Uint8Array(4); gl.readPixels(x, 600-y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px2);
+  current.setGlare(false);
+  return { id, hex, px: Array.from(px), glareAlpha: px2[3], buildMs: Math.round(buildMs) };
+};
+window.ready = true;
+</script></body></html>

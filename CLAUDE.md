@@ -1,0 +1,43 @@
+# Frame: device mockup generator
+
+Browser tool that puts a screenshot onto a realistic 3D device (iPhone, Android, iPad, MacBook, browser window) and exports a high-res PNG. A free, open source alternative to Mockuphone for decks, App Store screenshots and marketing. MIT licensed. Maintainer: Emil Bergwik.
+
+## Stack and constraints
+- Static ES modules, no build step, no bundler. three.js r170 loaded via importmap from `cdn.jsdelivr.net` (`three@0.170.0`). Keep the version pinned in both `index.html` and `package.json`; the test harness serves `node_modules/three` in place of the CDN.
+- All devices are procedural three.js geometry in `devices.js`. No external model files.
+- Also runs as a claude.ai artifact (sandboxed iframe, CSP: scripts only from the CDN allowlist, no remote images, script downloads blocked). Downloads go through the claude.ai `downloads` capability (`window.claude.use('downloads')`) with a save-modal fallback; see `export.js`. Anywhere else, the normal browser download path is used.
+- UI copy: British English, no em-dashes, calm and professional.
+- Screen colour accuracy is a hard requirement: the screen is `MeshBasicMaterial`, `toneMapped:false`, sRGB texture. Acceptance check 3 verifies pixels within 2 per channel.
+- Render on demand only. Never add a continuous rAF loop when idle.
+
+## Files
+- `index.html`: importmap, design tokens (light/dark), sidebar, stage layers, modals, boot error handling.
+- `app.js`: state store (`setState(patch, {animate})`, persisted as `frame.v1` in localStorage), UI wiring, drag/drop/paste, shortcuts, `window.__mockup` test hooks. Loads `devices.stub.js` only with `?stub`.
+- `stage.js`: renderer, procedural studio environment (rotates with camera), framing solver, OrbitControls, tweens, drop shadow layer, MacBook ground shadow, tiled export (`renderExport`, `renderExportTiled`), context-loss handling. `?debug` exposes `window.__stage`.
+- `views.js`: view presets per device class (camera az/el/fov, padding), shadow presets, formats, backgrounds. Pure data.
+- `devices.js`: `DEVICES`, `DEVICE_ORDER`, `buildDevice(id, {colorId, screenTexture, urlText})`. Contract in SPEC.md section 2: mm units, centred at origin, screen faces +Z, UV v=1 at top.
+- `screen.js`: fill/fit, letterbox colour, landscape pre-rotation, texture resolution.
+- `demo.js`: built-in "Palette" demo screenshots per device.
+- `export.js`: compositing, size guards (16.7 MP on touch devices), PNG download, clipboard copy.
+- `SPEC.md`: original architecture spec (sections 4, 4.2 and the laptop rows of 5.1 are superseded by the code: studio env, two-plane ground shadow, laptop fov 12 to 16).
+- `REVIEW.md`: design/engineering review; P0 and P1 items are done, see "Open items" below for what is left.
+- `docs/renders/`: reference renders of the current state.
+
+## Running
+```
+npm install            # installs three 0.170.0 for local tests
+npm run serve          # http://localhost:8765/index.html
+```
+Tests use Python Playwright (`pip install playwright && python3 -m playwright install chromium`). Set `CHROME_PATH` to use a specific Chrome; otherwise Playwright's bundled Chromium is used. Start `npm run serve` first.
+- `npm test` (`test/b_accept.py`): 10 acceptance checks (load, alpha, colour accuracy, shadow, framing, landscape, aspect notice, idle, 6400 px export, solid background). Keep at 10/10.
+- `npm run shots` (`test/shoot.py`): renders every device x view via `window.__mockup` into `test/out/contact.png` plus `ui.png`. Options: `--devices --views --colors --size WxH --image /path --query stub`.
+- `test/b_eval.py --vp 1280x720 --shot x.png 'js...'`: evaluate JS and screenshot.
+- `test/a/`: device-level preview page and checks. `test/r/`: rendering checks (laptop shadow, edge alpha, tiling, orbit timing, context loss).
+Tests launch Chrome with SwiftShader flags so results match across machines; a real GPU is much faster.
+
+## Open items
+- Desert titanium reads slightly peach in direct highlights (colour table tweak in `devices.js`).
+- MacBook chin under the screen is tall; shortening the lid needs the hinge and `framePoints` moved too.
+- REVIEW P2 leftovers: MacBook feet, HDMI port detail, antenna bands on bevels, speaker grille moire at grazing angles.
+- Not yet tested in real Safari or on iPad.
+- Ideas: multi-device compositions, video/turntable export.
