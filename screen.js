@@ -213,3 +213,14 @@ export async function decodeImage(blob) {
     return await createImageBitmap(blob);
   }
 }
+
+export async function thumbnail(source, edge = 160) {
+  const k = Math.min(1, edge / Math.min(source.width, source.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(source.width * k));
+  canvas.height = Math.max(1, Math.round(source.height * k));
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+}

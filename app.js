@@ -3,7 +3,7 @@ import { Stage } from './stage.js';
 import {
   VIEW_ORDER, VIEW_LABELS, PRESET_IDS, SHADOWS, FORMATS, GRADIENTS, SOLID_PRESETS, AUTO_LONG_EDGE, ORBIT_LIMITS, viewParams
 } from './views.js';
-import { composeScreenCanvas, findStatusBar, makeScreenTexture, decodeImage, logicalSize, screenAspect, notchStrip, ACCEPTED_TYPES } from './screen.js';
+import { composeScreenCanvas, findStatusBar, makeScreenTexture, decodeImage, thumbnail, logicalSize, screenAspect, notchStrip, ACCEPTED_TYPES } from './screen.js';
 import { makeDemoCanvas, demoKindFor } from './demo.js';
 import * as exporter from './export.js';
 
@@ -496,7 +496,8 @@ async function readShot(blob, name) {
   if (!blob || !ACCEPTED_TYPES.includes(blob.type)) return null;
   try {
     const bitmap = await decodeImage(blob);
-    return { blob, name, width: bitmap.width, height: bitmap.height, thumb: URL.createObjectURL(blob), statusBar: findStatusBar(bitmap), bitmap };
+    const small = await thumbnail(bitmap).catch(() => null);
+    return { blob, name, width: bitmap.width, height: bitmap.height, thumb: URL.createObjectURL(small || blob), statusBar: findStatusBar(bitmap), bitmap };
   } catch (e) {
     return null;
   }

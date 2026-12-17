@@ -40,6 +40,5 @@ Tests launch Chrome with SwiftShader flags so results match across machines; a r
 - MacBook chin under the screen is tall; shortening the lid needs the hinge and `framePoints` moved too.
 - REVIEW P2 leftovers: MacBook feet, HDMI port detail, antenna bands on bevels, speaker grille moire at grazing angles.
 - Not yet tested in real Safari or on iPad.
-- Set thumbnails use the full-size images; generate small ones if large sets feel heavy.
 - Status bar cleaning and the notch strip have only been tested on synthetic screenshots.
 - Ideas: multi-device compositions, video/turntable export.
