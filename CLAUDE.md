@@ -3,7 +3,7 @@
 Browser tool that puts a screenshot onto a realistic 3D device (iPhone, Android, iPad, MacBook, browser window) and exports a high-res PNG. A free, open source alternative to Mockuphone for decks, App Store screenshots and marketing. MIT licensed. Maintainer: Emil Bergwik.
 
 ## Stack and constraints
-- Static ES modules, no build step, no bundler. three.js r170 loaded via importmap from `cdn.jsdelivr.net` (`three@0.170.0`). Keep the version pinned in both `index.html` and `package.json`; the test harness serves `node_modules/three` in place of the CDN.
+- Static ES modules, no build step, no bundler. three.js r170 (minified build) loaded via importmap from `cdn.jsdelivr.net` (`three@0.170.0`), with `modulepreload` links for every module the page imports. The version appears in several URLs in `index.html` (importmap and preload links) and in `package.json`; keep them all on the same pinned version, and keep each preload URL identical to the URL the import resolves to; the test harness serves `node_modules/three` in place of the CDN.
 - All devices are procedural three.js geometry in `devices.js`. No external model files.
 - Also runs as a claude.ai artifact (sandboxed iframe, CSP: scripts only from the CDN allowlist, no remote images, script downloads blocked). Downloads go through the claude.ai `downloads` capability (`window.claude.use('downloads')`) with a save-modal fallback; see `export.js`. Anywhere else, the normal browser download path is used.
 - UI copy: British English, no em-dashes, calm and professional.
