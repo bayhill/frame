@@ -1,0 +1,28 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FRAME_READY_BUDGET: '20'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: pip install playwright pillow
+      - run: python -m playwright install --with-deps chromium
+      - name: Start the server
+        run: |
+          npm run serve > server.log 2>&1 &
+          timeout 30 sh -c 'until curl -sf http://localhost:8765/index.html > /dev/null; do sleep 1; done'
+      - run: npm test
