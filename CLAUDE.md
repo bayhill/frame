@@ -42,5 +42,5 @@ Tests launch Chrome with SwiftShader flags so results match across machines; a r
 - MacBook chin under the screen is tall; shortening the lid needs the hinge and `framePoints` moved too.
 - Detail leftovers: MacBook feet, HDMI port detail, antenna bands on bevels, speaker grille moire at grazing angles.
 - Not yet tested in real Safari or on iPad.
-- Status bar cleaning has been tried on two real iPhone screenshots (one saved by the phone, one captured on a Mac, which has transparent rounded corners that `findStatusBar` skips); the notch strip only on synthetic screenshots.
+- Status bar cleaning has been tried on two real iPhone screenshots (one with square opaque corners, one with transparent rounded corners, which `findStatusBar` skips); the notch strip only on synthetic screenshots.
 - Ideas: multi-device scenes, turntable video, scrolling capture video, backgrounds from the screenshot's own colours, light and dark pair, more devices (watch, Android tablet, desktop display, TV), lighting presets, backdrop image, reordering a set and per-shot views.
