@@ -8,7 +8,7 @@ with sync_playwright() as p:
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('console', lambda m: errs.append(m.text) if m.type=='error' else None)
     pg.goto(BASE_URL + '/test/a/preview.html'); pg.wait_for_function('window.ready')
-    for d in ['iphone','android','ipad','macbook','browser']:
+    for d in ['iphone','android','ipad','android-tablet','macbook','browser']:
         for h in ['#C8553D','#FFFFFF','#101010']:
             print(pg.evaluate(f'colourCheck("{d}","{h}")'))
         print(d, pg.evaluate(f'build("{d}")'))

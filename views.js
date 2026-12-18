@@ -77,6 +77,9 @@ export const STORE_SIZES = {
   ],
   android: [
     { name: 'google-play-phone', w: 1080, h: 1920 }
+  ],
+  'android-tablet': [
+    { name: 'google-play-tablet', w: 1200, h: 1920 }
   ]
 };
 

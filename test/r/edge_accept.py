@@ -5,7 +5,7 @@ from PIL import Image
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from common import launch, new_page, open_app
 img = lambda u: Image.open(io.BytesIO(base64.b64decode(u.split(',', 1)[1]))).convert('RGBA')
-devs = sys.argv[1].split(',') if len(sys.argv) > 1 else ['iphone', 'android', 'ipad', 'browser']
+devs = sys.argv[1].split(',') if len(sys.argv) > 1 else ['iphone', 'android', 'ipad', 'android-tablet', 'browser']
 fails = 0
 with sync_playwright() as p:
     b = launch(p)

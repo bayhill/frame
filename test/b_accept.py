@@ -122,7 +122,7 @@ with sync_playwright() as p:
 
     # 5 shadow
     bad = []
-    for d in ['iphone', 'ipad', 'browser']:
+    for d in ['iphone', 'ipad', 'android-tablet', 'browser']:
         ev(f'__mockup.setDevice("{d}")'); ev('__mockup.setView("front")')
         ev('__mockup.setShadow(false)')
         off = img(ev('__mockup.renderToDataURL(800,600)'))
@@ -193,7 +193,7 @@ with sync_playwright() as p:
     ev('__mockup.setShadow(true, 1)')
 
     # 12 a dropped screenshot moves to the device it fits, and Undo puts the old one back
-    def add_file(w, h, bars=False, corners=0):
+    def add_file(w, h, bars=False, corners=0, tag=''):
         im = Image.new('RGB', (w, h), '#FFFFFF')
         u = w / 100
         if bars:  # a status bar (time left, icons right), then content
@@ -205,13 +205,19 @@ with sync_playwright() as p:
             ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), corners, fill=255)
             im.putalpha(mask)
         buf = io.BytesIO(); im.save(buf, 'PNG')
-        name = f'{w}x{h}{"-round" if corners else ""}.png'
+        name = f'{w}x{h}{"-round" if corners else ""}{tag}.png'
         pg.set_input_files('#fileInput', {'name': name, 'mimeType': 'image/png', 'buffer': buf.getvalue()})
         pg.wait_for_function('n => { const i = __mockup.getState().image; return i && i.name === n; }', arg=name)
         pg.wait_for_timeout(600)
     bad = []
     for start, size, want in [('iphone', (3024, 1964), 'macbook'), ('ipad', (1179, 2556), 'iphone'),
-                              ('ipad', (1080, 2400), 'android'), ('iphone', (2064, 2752), 'ipad'), ('iphone', (1000, 1000), 'iphone')]:
+                              ('ipad', (1080, 2400), 'android'), ('iphone', (2064, 2752), 'ipad'), ('iphone', (1000, 1000), 'iphone'),
+                              ('iphone', (1200, 1920), 'android-tablet'), ('iphone', (1600, 2560), 'android-tablet'),
+                              ('ipad', (1200, 1920), 'android-tablet'), ('android-tablet', (2064, 2752), 'ipad'),
+                              ('android-tablet', (1668, 2420), 'ipad'), ('ipad', (2064, 2752), 'ipad'),
+                              ('iphone', (1440, 900), 'macbook'), ('iphone', (2880, 1800), 'macbook'), ('iphone', (3024, 1890), 'macbook'),
+                              ('iphone', (2560, 1600), 'macbook'), ('ipad', (1440, 900), 'ipad'), ('android-tablet', (1440, 900), 'android-tablet'),
+                              ('iphone', (1080, 1920), 'iphone'), ('android', (1080, 1920), 'android'), ('iphone', (750, 1334), 'iphone')]:
         ev('__mockup.clearImage()'); ev(f'__mockup.setDevice("{start}")')
         add_file(*size)
         got = ev('__mockup.getState().deviceId')
@@ -223,6 +229,14 @@ with sync_playwright() as p:
     st = ev('__mockup.getState()')
     if (st['deviceId'], st['colorId'], st['viewId']) != ('iphone', 'burgundy', 'hero'):
         bad.append(('undo', st['deviceId'], st['colorId'], st['viewId']))
+    ev('__mockup.clearImage()'); ev('__mockup.setDevice("iphone")')
+    pg.click('#devices [data-device="ipad"]'); pg.wait_for_timeout(600)
+    for tag in ['-a', '-b']:
+        ev('__mockup.clearImage()')
+        add_file(1200, 1920, tag=tag)
+        st = ev('__mockup.getState()')
+        if st['deviceId'] != 'ipad' or len(st['shots']) != 1:
+            bad.append(('picked by hand', tag, st['deviceId'], st['shots']))
     check('12 moves to the fitting device, undo', not bad, bad)
 
     # 13 clean status bar: only the top strip changes, and off is the untouched image

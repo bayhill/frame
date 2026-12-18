@@ -28,7 +28,7 @@ try {
 }
 const { DEVICES, buildDevice, CLAY_COLORS, DEFAULT_CLAY } = devicesModule;
 const STYLES = ['real', 'clay'];
-const DEVICE_ORDER = (devicesModule.DEVICE_ORDER || ['iphone', 'android', 'ipad', 'macbook', 'browser']).filter((id) => DEVICES[id]);
+const DEVICE_ORDER = (devicesModule.DEVICE_ORDER || ['iphone', 'ipad', 'macbook', 'android', 'android-tablet', 'browser']).filter((id) => DEVICES[id]);
 
 // ---------------------------------------------------------------------------
 // DOM
@@ -563,16 +563,32 @@ function deviceGap(m, w, h) {
   return Math.min(...gaps);
 }
 
-/** The device a new screenshot clearly belongs on, or null to stay put. */
-function betterDevice(w, h) {
-  if (deviceGap(meta(), w, h) <= 0.2) { devicePicked = false; return null; }
-  if (devicePicked) return null;
+const SAME_GAP = 0.005;
+const CLEARLY_CLOSER = 0.05;
+const claimGap = (m) => (m.kind === 'tablet' ? 0.1 : 0.12);
+
+function closestDevice(w, h) {
   let best = null;
   for (const id of DEVICE_ORDER) {
-    const gap = deviceGap(DEVICES[id], w, h);
-    if (gap <= 0.12 && (!best || gap < best.gap)) best = { id, gap };
+    const m = DEVICES[id];
+    const gap = deviceGap(m, w, h);
+    if (gap > claimGap(m)) continue;
+    const tie = best && Math.abs(gap - best.gap) <= SAME_GAP;
+    if (!best || (!tie && gap < best.gap) || (tie && !m.supportsLandscape && DEVICES[best.id].supportsLandscape)) best = { id, gap };
   }
-  if (!best) return null;
+  return best;
+}
+
+/** The device a new screenshot clearly belongs on, or null to stay put. */
+function betterDevice(w, h) {
+  const here = deviceGap(meta(), w, h);
+  const best = closestDevice(w, h);
+  if (here <= 0.2) {
+    const sibling = best && best.id !== state.deviceId && DEVICES[best.id].kind === meta().kind && best.gap <= here - CLEARLY_CLOSER;
+    if (!sibling) { devicePicked = false; return null; }
+    return devicePicked ? null : best.id;
+  }
+  if (devicePicked || !best) return null;
   if (DEVICES[best.id].kind === 'phone') {
     const id = ANDROID_WIDTHS.includes(Math.min(w, h)) ? 'android' : 'iphone';
     if (DEVICES[id]) return id;
@@ -869,6 +885,7 @@ const ICONS = {
   iphone: '<svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="17.5" y="5.5" width="21" height="45" rx="5"/><rect x="24.5" y="9" width="7" height="2.4" rx="1.2" fill="currentColor" stroke="none"/></svg>',
   android: '<svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="17.5" y="5.5" width="21" height="45" rx="3.6"/><circle cx="28" cy="10" r="1.3" fill="currentColor" stroke="none"/></svg>',
   ipad: '<svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="9.5" y="11.5" width="37" height="33" rx="3.5"/><rect x="12.5" y="14.5" width="31" height="27" rx="1" stroke-opacity="0.45"/></svg>',
+  'android-tablet': '<svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="6.5" y="14.5" width="43" height="27" rx="5"/><rect x="10.5" y="19.5" width="35" height="18.5" rx="1.5" stroke-opacity="0.45"/><circle cx="28" cy="17" r="1.1" fill="currentColor" stroke="none"/></svg>',
   macbook: '<svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M11.5 37V16.5a2.5 2.5 0 012.5-2.5h28a2.5 2.5 0 012.5 2.5V37"/><path d="M5.5 38.5h45v1.2a2.8 2.8 0 01-2.8 2.8H8.3a2.8 2.8 0 01-2.8-2.8z"/><rect x="25" y="14" width="6" height="2" rx="1" fill="currentColor" stroke="none"/></svg>',
   browser: '<svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="7.5" y="12.5" width="41" height="31" rx="3"/><path d="M7.5 19.5h41"/><circle cx="11.5" cy="16" r="1" fill="currentColor" stroke="none"/><circle cx="14.8" cy="16" r="1" fill="currentColor" stroke="none"/><circle cx="18.1" cy="16" r="1" fill="currentColor" stroke="none"/><rect x="22" y="14.6" width="17" height="2.8" rx="1.4" stroke-width="1"/></svg>'
 };

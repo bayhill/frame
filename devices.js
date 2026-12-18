@@ -31,7 +31,7 @@ export const DEVICES = Object.freeze({
       { id:'deep-blue',     label:'Deep Blue',     swatch:'#323E57' } ],
     defaultColor:'natural', supportsLandscape:true, defaultOrientation:'portrait', defaultView:'tilt-left' },
   android: {
-    id:'android', label:'Android', kind:'phone', viewSet:'slab', shadow:'drop',
+    id:'android', label:'Android phone', kind:'phone', viewSet:'slab', shadow:'drop',
     body:{ width:70.0, height:147.7, depth:7.8, radius:9.0 },
     screen:{ width:66.6, height:144.3, radius:7.3, px:{ w:1080, h:2340 } },
     colors:[
@@ -47,6 +47,15 @@ export const DEVICES = Object.freeze({
       { id:'space-black', label:'Space Black', swatch:'#2E2E30' },
       { id:'silver',      label:'Silver',      swatch:'#DADBDD' } ],
     defaultColor:'silver', supportsLandscape:true, defaultOrientation:'landscape', defaultView:'tilt-left' },
+  'android-tablet': {
+    id:'android-tablet', label:'Android tablet', kind:'tablet', viewSet:'slab', shadow:'drop',
+    body:{ width:169.0, height:258.0, depth:8.1, radius:17.0 },
+    screen:{ width:147.4, height:235.84, radius:6.0, px:{ w:1600, h:2560 } },
+    colors:[
+      { id:'hazel',     label:'Hazel',     swatch:'#8B9287' },
+      { id:'porcelain', label:'Porcelain', swatch:'#E7E2D8' },
+      { id:'rose',      label:'Rose',      swatch:'#E8D0CA' } ],
+    defaultColor:'hazel', supportsLandscape:true, defaultOrientation:'landscape', defaultView:'tilt-left' },
   macbook: {
     id:'macbook', label:'MacBook', kind:'laptop', viewSet:'laptop', shadow:'ground',
     body:{ width:312.6, height:221.2, depth:15.5, radius:11 },          // closed footprint, for reference
@@ -65,7 +74,7 @@ export const DEVICES = Object.freeze({
     defaultColor:'light', supportsLandscape:false, defaultOrientation:'landscape', defaultView:'front' }
 });
 
-export const DEVICE_ORDER = ['iphone', 'android', 'ipad', 'macbook', 'browser'];
+export const DEVICE_ORDER = ['iphone', 'ipad', 'macbook', 'android', 'android-tablet', 'browser'];
 
 export const CLAY_COLORS = Object.freeze([
   { label: 'White', hex: '#F2F1EE' },
@@ -679,6 +688,115 @@ function buildIpad(ctx) {
   };
 }
 
+function roundedRectPoints(w, h, r, inset, segs) {
+  const pts = [];
+  const corners = [[w / 2 - r, -h / 2 + r, -PI / 2], [w / 2 - r, h / 2 - r, 0], [-w / 2 + r, h / 2 - r, PI / 2], [-w / 2 + r, -h / 2 + r, PI]];
+  for (const [cx, cy, a0] of corners) {
+    for (let i = 0; i <= segs; i++) {
+      const a = a0 + (i / segs) * PI / 2;
+      pts.push(new THREE.Vector2(cx + (r - inset) * Math.cos(a), cy + (r - inset) * Math.sin(a)));
+    }
+  }
+  return pts;
+}
+
+function sweptSlabGeometry(w, h, r, profile, segs = 24) {
+  const rings = profile.map(([inset, z]) => ({ pts: roundedRectPoints(w, h, r, inset, segs), z }));
+  const n = rings[0].pts.length;
+  const pos = [], idx = [];
+  for (const { pts, z } of rings) for (const p of pts) pos.push(p.x, p.y, z);
+  for (let k = 0; k < rings.length - 1; k++) {
+    for (let j = 0; j < n; j++) {
+      const a = k * n + j, b = k * n + (j + 1) % n, c = (k + 1) * n + j, d = (k + 1) * n + (j + 1) % n;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const side = new THREE.BufferGeometry();
+  side.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  side.setIndex(idx);
+  side.computeVertexNormals();
+  const cap = ({ pts, z }, facing) => {
+    const g = new THREE.ShapeGeometry(new THREE.Shape(pts));
+    if (facing < 0) g.rotateY(PI);
+    g.translate(0, 0, z);
+    g.deleteAttribute('uv');
+    const flat = g.toNonIndexed();
+    g.dispose();
+    return flat;
+  };
+  const parts = [side.toNonIndexed(), cap(rings[0], 1), cap(rings[rings.length - 1], -1)];
+  side.dispose();
+  const out = mergeGeometries(parts, false);
+  parts.forEach(p => p.dispose());
+  return out;
+}
+
+const TABLET_COLORS = {
+  hazel:     { body: '#7E8579', bezel: '#050506' },
+  porcelain: { body: '#E7E2D8', bezel: '#E4E1DB' },
+  rose:      { body: '#E8D0CA', bezel: '#E4E1DB' }
+};
+
+function buildAndroidTablet(ctx) {
+  const W = 169.0, H = 258.0, D = 8.1, R = 17.0, hz = D / 2;
+  const RF = 0.8, RBX = 4.2, RBZ = 3.6;
+  const profile = [];
+  for (let i = 0; i <= 6; i++) {
+    const a = (i / 6) * PI / 2;
+    profile.push([RF - RF * Math.sin(a), hz - RF + RF * Math.cos(a)]);
+  }
+  for (let i = 0; i <= 14; i++) {
+    const b = (i / 14) * PI / 2;
+    profile.push([RBX - RBX * Math.cos(b), -hz + RBZ - RBZ * Math.sin(b)]);
+  }
+  const zc = (RBZ - RF) / 2;
+
+  const body = new THREE.MeshPhysicalMaterial({ color: '#8B9287', metalness: 0, roughness: 0.62, specularIntensity: 0.45 });
+  const btnMat = new THREE.MeshPhysicalMaterial({ color: '#8B9287', metalness: 0, roughness: 0.5, specularIntensity: 0.5 });
+  const rocker = makeMetal('#8B9287', 0.22);
+  const ringMetal = makeMetal('#8B9287', 0.3);
+  const pins = makeMetal('#C4C5C7', 0.28);
+  const bezel = makeBlackGlass();
+  const lm = lensMaterials();
+  const hole = makeBasic('#0A0A0A');
+
+  ctx.add(sweptSlabGeometry(W, H, R, profile), body, ctx.inner, 'body');
+  const front = ctx.add(rectGeometry(W - 2 * RF, H - 2 * RF, R - RF, 32), bezel, ctx.inner, 'front-glass');
+  front.position.z = hz + 0.02;
+  addScreen(ctx, 147.4, 235.84, 6.0, 0, 0, hz + 0.05);
+  addGlass(ctx, front);
+  const camX = (147.4 / 2 + W / 2) / 2;
+  ctx.add(discGeometry(1.0, 32), makeBasic('#0B0D18'), ctx.inner, 'front-camera').position.set(camX, 0, hz + 0.08);
+
+  addLens(ctx, { x: 70.0, y: -114.5, zBase: -hz - 0.02, ringR: 4.4, ringH: 0.7, glassR: 3.4, innerR: 1.7, irisR: 0.8, ringMat: ringMetal, mats: lm });
+  for (const y of [-6, -2, 2, 6]) addBackDisc(ctx, 0.9, pins, -66.0, y, -hz - 0.02);
+
+  const side = (geo, x, y) => ctx.add(geo, hole).position.set(x, y, zc);
+  ctx.add(new RoundedBoxGeometry(1.0, 15, 2.4, 3, 0.3), btnMat, ctx.inner, 'button').position.set(W / 2 - 0.2, -95, zc);
+  ctx.add(new RoundedBoxGeometry(17, 1.0, 2.2, 3, 0.3), rocker, ctx.inner, 'button').position.set(43, -H / 2 + 0.2, zc);
+
+  const up = (g) => { g.rotateX(PI); return g; };
+  const slot = () => { const g = rectGeometry(10, 1.2, 0.6, 12); g.rotateX(PI / 2); return g; };
+  side(up(bottomPortGeometry(8.3, 2.5)), 0, H / 2 + 0.02);
+  for (const x of [-60, 60]) {
+    side(up(slot()), x, H / 2 + 0.02);
+    side(slot(), x, -H / 2 - 0.02);
+  }
+  const mic = (y) => { const g = discGeometry(0.45, 20); g.rotateY(PI / 2); side(g, W / 2 + 0.02, y); };
+  mic(25); mic(70);
+
+  return {
+    applyColor(id) {
+      const c = TABLET_COLORS[id];
+      body.color.copy(finish(c.body));
+      btnMat.color.copy(finish(c.body));
+      setMetalColor(rocker, c.body); setMetalColor(ringMetal, c.body);
+      bezel.color.set(c.bezel);
+    },
+    clay: { base: [body, btnMat, rocker], accent: [ringMetal, pins] }
+  };
+}
+
 // ---------------------------------------------------------------------------
 // MacBook (Pro 14 style), section 3.5
 // ---------------------------------------------------------------------------
@@ -994,7 +1112,7 @@ function buildBrowser(ctx) {
   };
 }
 
-const BUILDERS = { iphone: buildIphone, android: buildAndroid, ipad: buildIpad, macbook: buildMacbook, browser: buildBrowser };
+const BUILDERS = { iphone: buildIphone, android: buildAndroid, ipad: buildIpad, 'android-tablet': buildAndroidTablet, macbook: buildMacbook, browser: buildBrowser };
 
 // ---------------------------------------------------------------------------
 // Public builder

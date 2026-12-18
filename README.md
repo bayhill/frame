@@ -6,13 +6,13 @@ Drop in a screenshot, pick a device and a view, export a high-resolution PNG of 
 
 ![All devices and views](docs/renders/all-devices-all-views.png)
 
-- Devices: iPhone, Android phone, iPad, MacBook, browser window, each in several finishes
+- Devices: iPhone, iPad, MacBook, Android phone, Android tablet, browser window, each in several finishes
 - Clay style: every device in one matt colour, a preset or your own, with the screenshot still in exact colours
 - Views: Front, Angled left, Angled right, Isometric, Floating, Flat lay, Free orbit; portrait or landscape
 - Background: transparent, solid colour, or a gradient from a preset or your own two colours; soft drop shadow
 - Export: 1x, 2x or 4x PNG, or copy to clipboard for PowerPoint and Keynote
 - Captions: a headline above the device, one per screenshot
-- Store sizes: single App Store sizes for iPhone and iPad, or a store set with the main App Store or Google Play sizes for the device in one ZIP, a folder per size, all as PNGs without an alpha channel
+- Store sizes: single App Store sizes for iPhone and iPad, or a store set with the main App Store or Google Play (phone or tablet) sizes for the device in one ZIP, a folder per size, all as PNGs without an alpha channel
 - Shareable looks: copy a link that carries every setting but your screenshot, so a team's mockups match
 - Sets: drop several screenshots, style them once and download them all as a ZIP
 - Clean status bar: 9:41, full signal and a full battery on phone screenshots
