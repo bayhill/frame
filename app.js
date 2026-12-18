@@ -1115,34 +1115,49 @@ async function doDownload() {
   }
 }
 
-async function downloadSet(btn) {
+async function renderShots({ onStart = () => {}, onFile }) {
   const store = isStoreSet();
-  if (busy || glLost || editing || (!store && shots.length < 2)) return;
   const { image: active, orientation } = state;
   const list = shots.length ? shots.slice() : [null];
   const total = list.length * (store ? storeSizes().length : 1);
-  const label = btn.querySelector('.lbl');
-  setBusy(btn, true);
-  // The look must not change half-way through a set.
-  el.settings.inert = el.stage.inert = true;
+  let done = 0, reduced = null;
   try {
-    const files = [];
-    let reduced = null;
     for (let i = 0; i < list.length; i++) {
       if (list[i] !== state.image) await activate(list[i], { animate: false });
       const name = exporter.setFileName(i, list.length, list[i] ? list[i].name : 'screen');
       const sizes = store ? storeSizes() : [null];
       for (let j = 0; j < sizes.length; j++) {
-        label.textContent = el.progress.textContent = `Rendering ${files.length + 1} of ${total}`;
+        onStart(++done, total);
         storeIndex = j;
         if (store) retarget({ animate: false });
         await stage.nextFrame();
         const { w, h } = outputSize();
         const g = exporter.guardSize(w, h);
         if (g.reduced) reduced = g;
-        files.push({ name: store ? `${sizes[j].folder}/${name}` : name, blob: await exporter.renderPNG(w, h) });
+        await onFile(store ? `${sizes[j].folder}/${name}` : name, await exporter.renderPNG(w, h));
       }
     }
+  } finally {
+    storeIndex = 0;
+    if (state.image !== active || state.orientation !== orientation) await activate(active, { animate: false, patch: { orientation } }).catch(() => {});
+    else if (store) retarget({ animate: false });
+  }
+  return reduced;
+}
+
+async function downloadSet(btn) {
+  const store = isStoreSet();
+  if (busy || glLost || editing || (!store && shots.length < 2)) return;
+  const label = btn.querySelector('.lbl');
+  setBusy(btn, true);
+  // The look must not change half-way through a set.
+  el.settings.inert = el.stage.inert = true;
+  try {
+    const files = [];
+    const reduced = await renderShots({
+      onStart: (n, total) => { label.textContent = el.progress.textContent = `Rendering ${n} of ${total}`; },
+      onFile: (name, blob) => { files.push({ name, blob }); }
+    });
     label.textContent = el.progress.textContent = 'Saving';
     await exporter.downloadSet(files, reduced, store ? 'store-set' : 'mockups');
   } catch (e) {
@@ -1151,9 +1166,6 @@ async function downloadSet(btn) {
   } finally {
     el.progress.textContent = '';
     el.settings.inert = el.stage.inert = false;
-    storeIndex = 0;
-    if (state.image !== active || state.orientation !== orientation) await activate(active, { animate: false, patch: { orientation } }).catch(() => {});
-    else if (store) retarget({ animate: false });
     setBusy(btn, false);
   }
 }
@@ -1375,6 +1387,15 @@ async function apply(patch) {
   await stage.nextFrame();
 }
 
+function base64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(',') + 1));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
 window.__mockup = {
   ready,
   devices: DEVICE_ORDER.slice(),
@@ -1462,6 +1483,19 @@ window.__mockup = {
     return applied;
   },
   renderToDataURL: (w, h) => exporter.renderToDataURL(w, h),
+  async renderFiles({ captions = [], orientation, save } = {}) {
+    if (!canEdit() || glLost) throw new Error('Frame is busy');
+    if (orientation && orientation !== 'portrait' && orientation !== 'landscape') throw new Error('Unknown orientation: ' + orientation);
+    shots.forEach((s, i) => {
+      if (typeof captions[i] === 'string') s.caption = captions[i].slice(0, CAPTION.maxLength);
+      if (orientation) s.orientation = orientation;
+    });
+    await activate(state.image, { animate: false, patch: orientation ? { orientation } : {} });
+    const files = [];
+    const keep = save || ((name, data) => { files.push({ name, data }); });
+    await renderShots({ onFile: async (name, blob) => keep(name, await base64(blob)) });
+    return files;
+  },
   getState() {
     const { image, ...rest } = state;
     const copy = JSON.parse(JSON.stringify(rest));
@@ -1475,6 +1509,7 @@ window.__mockup = {
     copy.shots = shots.map((s) => s.name);
     copy.openBitmaps = shots.filter((s) => s.bitmap).length;
     copy.params = stage.targetParams();
+    copy.busy = !canEdit();
     return copy;
   }
 };

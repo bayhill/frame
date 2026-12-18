@@ -26,3 +26,4 @@ jobs:
           npm run serve > server.log 2>&1 &
           timeout 30 sh -c 'until curl -sf http://localhost:8765/index.html > /dev/null; do sleep 1; done'
       - run: npm test
+      - run: npm run test:cli

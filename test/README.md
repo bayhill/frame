@@ -7,6 +7,7 @@ Set `FRAME_READY_BUDGET` (seconds, default 5) to give check 1 more time on a slo
 | Script | What it does | Run |
 |---|---|---|
 | `b_accept.py` | The acceptance suite, 23 checks. Exits non-zero on a failure. | `npm test` |
+| `cli.test.mjs` | The command line tool on two generated PNGs with `--software`: file names, pixel sizes, App Store PNG without alpha, store set folders, a look link, exit code 2. Needs Chrome or `CHROME_PATH`; starts its own server. | `npm run test:cli` |
 | `b_eval.py` | Opens the page, evaluates JS expressions, optionally screenshots. | `python3 test/b_eval.py --vp 1280x720 --shot x.png 'js...'` |
 | `shoot.py` | Renders every device and view into `test/out`, with a contact sheet. | `npm run shots` |
 | `a/check_a.py` | Device builder checks on `a/preview.html`: screen colour, bounds, UVs, dispose. Prints results. | `python3 test/a/check_a.py` |

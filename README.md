@@ -25,6 +25,15 @@ npm run serve
 ```
 Open http://localhost:8765/index.html. No build step: edit the `.js` files and reload.
 
+## Command line
+Turn screenshots into mockups without opening the page, for scripts and CI. The tool runs the same page in headless Chrome, so the files match what the Download button saves. It needs Google Chrome installed (or `CHROME_PATH` set to a Chrome or Chromium) and `npm install` in this folder; `npm link` once makes it available as `frame`.
+```
+node bin/frame.mjs shots/*.png --device iphone --view floating --out mockups
+node bin/frame.mjs home.png settings.png --look 'https://.../index.html#look=v1.…' --format store-set
+node bin/frame.mjs shots/*.png --captions captions.txt --background mist --format appstore-iphone
+```
+Screenshots given together form one set and share one look. A look link copied from the page sets everything first; the other options override it. `--captions` takes one caption per line, in the order of the images. Without `--device` or a look, the device that fits the first screenshot is used. `--software` renders without a GPU. `node bin/frame.mjs --help` lists every option and value.
+
 ## Browser support
 Needs import maps and WebGL2: Safari 16.4, Chrome 89 or Firefox 108 or later.
 
@@ -33,6 +42,7 @@ Needs import maps and WebGL2: Safari 16.4, Chrome 89 or Firefox 108 or later.
 npm run serve                  # in one terminal
 pip install playwright pillow && python3 -m playwright install chromium
 npm test                       # 23 acceptance checks
+npm run test:cli               # the command line tool (needs Chrome)
 npm run shots                  # every device and view into test/out
 ```
 See `test/README.md` for the other scripts and `CLAUDE.md` for architecture and open items.
