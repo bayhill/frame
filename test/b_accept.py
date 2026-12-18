@@ -1,22 +1,15 @@
 """Automated acceptance checks.
 python3 test/b_accept.py [--query debug] [--quick]
 """
-import argparse, base64, io, os, re, sys, time
+import argparse, base64, io, sys, time
 from playwright.sync_api import sync_playwright
 from PIL import Image
+from common import READY_BUDGET, launch, new_page, open_app
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ap = argparse.ArgumentParser()
 ap.add_argument('--query', default='')
 ap.add_argument('--quick', action='store_true')
 a = ap.parse_args()
-
-def route_cdn(route):
-    m = re.search(r'three@[^/]+/(.*)$', route.request.url)
-    if not m:
-        return route.abort()
-    path = os.path.join(ROOT, 'node_modules', 'three', m.group(1))
-    route.fulfill(path=path, content_type='application/javascript')
 
 def img(url):
     return Image.open(io.BytesIO(base64.b64decode(url.split(',', 1)[1]))).convert('RGBA')
@@ -36,22 +29,18 @@ def bbox_alpha(im, thr=128):
     return al.getbbox()
 
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path=__import__('os').environ.get('CHROME_PATH') or None, args=[
-        '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
-    pg = b.new_page(viewport={'width': 1440, 'height': 900})
+    b = launch(p)
+    pg = new_page(b)
     errs, hosts = [], set()
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('request', lambda r: hosts.add(r.url.split('/')[2]))
     pg.on('requestfailed', lambda r: errs.append('failed ' + r.url))
-    pg.route('**/cdn.jsdelivr.net/**', route_cdn)
     t0 = time.time()
-    pg.goto('http://localhost:8765/index.html' + ('?' + a.query if a.query else ''))
-    pg.wait_for_function('window.__mockup && window.__mockup.ready', timeout=30000)
-    pg.evaluate('window.__mockup.ready')
+    open_app(pg, a.query)
     dt = time.time() - t0
     ev = lambda js: pg.evaluate(f'(async () => {{ return {js}; }})()')
-    check('1 ready <5s, no errors, hosts', dt < 5 and not errs and hosts <= {'cdn.jsdelivr.net', 'localhost:8765'}, f'{dt:.2f}s {sorted(hosts)} {errs[:3]}')
+    check(f'1 ready <{READY_BUDGET:g}s, no errors, hosts', dt < READY_BUDGET and not errs and hosts <= {'cdn.jsdelivr.net', 'localhost:8765'}, f'{dt:.2f}s {sorted(hosts)} {errs[:3]}')
 
     meta = ev('__mockup.list()')
     devices, views = meta['devices'], meta['views']

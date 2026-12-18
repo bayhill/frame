@@ -3,7 +3,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SHADOWS, ORBIT_LIMITS, STUDIO } from './views.js';
-export { STUDIO }; // test/r tunes it through this module
 
 const D2R = Math.PI / 180;
 const TWEEN_KEYS = ['az', 'el', 'roll', 'rx', 'fov', 'orientAngle', 'frameAspect', 'padding', 'captionSpace'];
@@ -337,7 +336,7 @@ function erfc(x) {
  * ambient: wide, light occlusion, shifted away from the key light so it is not symmetric.
  * A window takes both to exactly 0 before the frame edge.
  */
-export const GROUND = {
+const GROUND = {
   contact: { grow: 1.5, sigma: 2.6, a: 0.95 },
   ambient: { grow: 0, sigma: 17, a: 0.42 },
   fadeFrom: 16, fadeTo: 32,     // mm beyond the footprint

@@ -5,10 +5,10 @@ Requires the local http server on :8765 serving the repo root (python3 -m http.s
 cdn.jsdelivr.net three.js requests are routed to local node_modules.
 Writes one PNG per device x view plus contact.png, and prints console errors.
 """
-import argparse, base64, os, re
+import argparse, base64, os
 from playwright.sync_api import sync_playwright
+from common import ROOT, launch, new_page, open_app
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ap = argparse.ArgumentParser()
 ap.add_argument('--devices', default='')
 ap.add_argument('--views', default='')
@@ -22,28 +22,14 @@ a = ap.parse_args()
 os.makedirs(a.out, exist_ok=True)
 W, H = map(int, a.size.split('x'))
 
-def route_cdn(route):
-    url = route.request.url
-    m = re.search(r'three@[^/]+/(.*)$', url)
-    if not m:
-        return route.abort()
-    path = os.path.join(ROOT, 'node_modules', 'three', m.group(1))
-    if not os.path.exists(path):
-        print('MISSING local for', url); return route.abort()
-    route.fulfill(path=path, content_type='application/javascript')
-
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path=__import__('os').environ.get('CHROME_PATH') or None, args=[
-        '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
-    pg = b.new_page(viewport={'width': 1440, 'height': 900})
+    b = launch(p)
+    pg = new_page(b)
     errs = []
     pg.on('console', lambda m: errs.append(f'[{m.type}] {m.text}') if m.type in ('error', 'warning') else None)
     pg.on('pageerror', lambda e: errs.append(f'[pageerror] {e}'))
-    pg.route('**/cdn.jsdelivr.net/**', route_cdn)
     pg.route('**/cdnjs.cloudflare.com/**', lambda r: r.abort())
-    pg.goto('http://localhost:8765/index.html' + ('?' + a.query if a.query else ''))
-    pg.wait_for_function('window.__mockup && window.__mockup.ready', timeout=30000)
-    pg.evaluate('window.__mockup.ready')
+    open_app(pg, a.query)
     if a.image:
         pg.evaluate(f'window.__mockup.loadImageFromURL("{a.image}")')
     if a.ui:

@@ -1,21 +1,16 @@
 """With drop shadow on (150%) and transparent bg, all four edge rows are alpha 0."""
-import sys, os, base64, re, io
+import sys, os, base64, io
 from playwright.sync_api import sync_playwright
 from PIL import Image
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-def route_cdn(route):
-    m = re.search(r'three@[^/]+/(.*)$', route.request.url)
-    route.fulfill(path=os.path.join(ROOT, 'node_modules', 'three', m.group(1)), content_type='application/javascript')
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from common import launch, new_page, open_app
 img = lambda u: Image.open(io.BytesIO(base64.b64decode(u.split(',', 1)[1]))).convert('RGBA')
 devs = sys.argv[1].split(',') if len(sys.argv) > 1 else ['iphone', 'android', 'ipad', 'browser']
 fails = 0
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path=__import__('os').environ.get('CHROME_PATH') or None, args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
-    pg = b.new_page(viewport={'width': 1440, 'height': 900})
-    pg.route('**/cdn.jsdelivr.net/**', route_cdn)
-    pg.goto('http://localhost:8765/index.html?debug')
-    pg.wait_for_function('window.__mockup && window.__mockup.ready', timeout=30000)
-    pg.evaluate('window.__mockup.ready')
+    b = launch(p)
+    pg = new_page(b)
+    open_app(pg, 'debug')
     for d in devs:
         pg.evaluate(f"(async()=>{{await __mockup.setDevice('{d}'); await __mockup.setBackground('transparent'); await __mockup.setShadow(true, 1.5); await __mockup.setFormat('auto', 1);}})()")
         for v in ['front', 'tilt-left', 'tilt-right', 'isometric', 'hero', 'flat']:

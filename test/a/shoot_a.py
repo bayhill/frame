@@ -1,5 +1,7 @@
 import sys, os, base64, json, time
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from common import BASE_URL, launch
 OUT = os.environ.get('OUT') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out')
 os.makedirs(OUT, exist_ok=True)
 SLAB = {'front':dict(az=0,el=0), 'tilt':dict(az=-26,el=8,roll=-3), 'back':dict(az=150,el=14), 'side':dict(az=90,el=4),
@@ -12,12 +14,12 @@ views = args[1].split(',') if len(args) > 1 and args[1] else None
 cols = args[2].split(',') if len(args) > 2 and args[2] else None
 size = int(args[3]) if len(args) > 3 else 900
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path=__import__('os').environ.get('CHROME_PATH') or None, args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
+    b = launch(p)
     pg = b.new_page()
     errs = []
     pg.on('console', lambda m: errs.append(f'[{m.type}] {m.text}') if m.type in ('error','warning') else None)
     pg.on('pageerror', lambda e: errs.append(f'[pageerror] {e}'))
-    pg.goto('http://localhost:8765/test/a/preview.html')
+    pg.goto(BASE_URL + '/test/a/preview.html')
     pg.wait_for_function('window.ready', timeout=30000)
     for d in devs:
         vs = LAP if d == 'macbook' else SLAB

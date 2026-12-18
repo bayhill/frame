@@ -2,26 +2,20 @@
 bg: t (transparent), hex without # (solid), g:mist (gradient). view may be orbit:az,el.
 extra: s0 (shadow off), s150 (strength 1.5). Writes PNGs + sheet.png (each on its bg).
 """
-import sys, os, base64, re, json
+import sys, os, base64, re
 from playwright.sync_api import sync_playwright
 from PIL import Image
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from common import launch, new_page, open_app
 out = sys.argv[1]; specs = sys.argv[2:]
 os.makedirs(out, exist_ok=True)
-def route_cdn(route):
-    m = re.search(r'three@[^/]+/(.*)$', route.request.url)
-    if not m: return route.abort()
-    route.fulfill(path=os.path.join(ROOT, 'node_modules', 'three', m.group(1)), content_type='application/javascript')
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path=__import__('os').environ.get('CHROME_PATH') or None, args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
-    pg = b.new_page(viewport={'width': 1440, 'height': 900})
+    b = launch(p)
+    pg = new_page(b)
     errs = []
     pg.on('console', lambda m: errs.append(f'[{m.type}] {m.text}') if m.type == 'error' else None)
     pg.on('pageerror', lambda e: errs.append(f'[pageerror] {e}'))
-    pg.route('**/cdn.jsdelivr.net/**', route_cdn)
-    pg.goto('http://localhost:8765/index.html?debug')
-    pg.wait_for_function('window.__mockup && window.__mockup.ready', timeout=30000)
-    pg.evaluate('window.__mockup.ready')
+    open_app(pg, 'debug')
     files = []
     for s in specs:
         parts = s.split(':')
