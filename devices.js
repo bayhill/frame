@@ -463,7 +463,7 @@ function buildIphone(ctx) {
   const plateau = new THREE.MeshPhysicalMaterial({ color: '#C6C0B6', metalness: 0, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 });
   const antenna = new THREE.MeshStandardMaterial({ color: '#888888', roughness: 0.55, metalness: 0.1 });
   const blackGlass = makeBlackGlass();
-  const camControl = makeBlackGlass(); camControl.roughness = 0.2;
+  const camControl = new THREE.MeshPhysicalMaterial({ color: finishMetal('#B5AFA6'), metalness: 1, roughness: 0.3, clearcoat: 0.15, clearcoatRoughness: 0.06 });
   const pureBlack = makePureBlack();
   const lm = lensMaterials();
   const hole = makeBasic('#0A0A0A');
@@ -545,6 +545,7 @@ function buildIphone(ctx) {
       setMetalColor(frame, c.frame, lift); frame.roughness = c.fr;
       setMetalColor(ringMetal, c.frame, lift);
       setMetalColor(buttonMetal, c.frame, lift);
+      setMetalColor(camControl, c.frame, lift);
       back.color.copy(finish(c.back, 0.46, 0.55 * lift)); back.roughness = c.br; back.clearcoat = c.bc;
       plateau.color.copy(finish(c.back, 0.46, 0.55 * lift));
       antenna.color.copy(mixColor(c.frame, '#8E8E8C', 0.45));
