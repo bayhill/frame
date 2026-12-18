@@ -7,7 +7,7 @@ os.makedirs(OUT, exist_ok=True)
 SLAB = {'front':dict(az=0,el=0), 'tilt':dict(az=-26,el=8,roll=-3), 'back':dict(az=150,el=14), 'side':dict(az=90,el=4),
         'hero':dict(az=-32,el=12,roll=-8,fov=24), 'land':dict(az=-26,el=8,roll=-3,landscape=True), 'flat':dict(rx=-90,az=-18,el=58)}
 LAP = {'front':dict(az=0,el=5), 'tilt':dict(az=-28,el=12), 'back':dict(az=150,el=20), 'side':dict(az=90,el=6), 'flat':dict(az=-20,el=50), 'iso':dict(az=45,el=30,fov=10)}
-COLORS = {'iphone':['black-titanium','natural','white','desert'],'android':['graphite','silver','sage'],'ipad':['space-black','silver'],'macbook':['space-black','silver'],'browser':['light','dark']}
+COLORS = {'iphone':['natural','silver','black','glacier','burgundy','cosmic-orange','deep-blue'],'android':['graphite','silver','sage'],'ipad':['space-black','silver'],'macbook':['space-black','silver'],'browser':['light','dark']}
 args = sys.argv[1:]
 devs = args[0].split(',') if args and args[0] else list(COLORS)
 views = args[1].split(',') if len(args) > 1 and args[1] else None

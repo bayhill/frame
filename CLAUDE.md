@@ -35,7 +35,7 @@ Tests use Python Playwright (`pip install playwright pillow && python3 -m playwr
 Tests launch Chrome with SwiftShader flags so results match across machines; a real GPU is much faster.
 
 ## Open items
-- Desert titanium reads slightly peach in direct highlights (colour table tweak in `devices.js`).
+- The iPhone's back still has the older camera layout (a square plateau with three lenses); current Pro models have a full-width camera plateau.
 - MacBook chin under the screen is tall; shortening the lid needs the hinge and `framePoints` moved too.
 - Detail leftovers: MacBook feet, HDMI port detail, antenna bands on bevels, speaker grille moire at grazing angles.
 - Not yet tested in real Safari or on iPad.

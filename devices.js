@@ -22,10 +22,13 @@ export const DEVICES = Object.freeze({
     body:{ width:71.5, height:149.6, depth:8.25, radius:12.7 },
     screen:{ width:66.6, height:144.8, radius:10.3, px:{ w:1206, h:2622 } },
     colors:[
-      { id:'black-titanium', label:'Black Titanium', swatch:'#3A3A3C' },
-      { id:'natural',        label:'Natural',        swatch:'#B5AFA6' },
-      { id:'white',          label:'White',          swatch:'#E9E7E1' },
-      { id:'desert',         label:'Desert',         swatch:'#C4A48C' } ],
+      { id:'natural',       label:'Natural',       swatch:'#B5AFA6' },
+      { id:'silver',        label:'Silver',        swatch:'#DDDDDB' },
+      { id:'black',         label:'Black',         swatch:'#2E2E30' },
+      { id:'glacier',       label:'Glacier',       swatch:'#C2D5E3' },
+      { id:'burgundy',      label:'Burgundy',      swatch:'#64262F' },
+      { id:'cosmic-orange', label:'Cosmic Orange', swatch:'#E4732F' },
+      { id:'deep-blue',     label:'Deep Blue',     swatch:'#323E57' } ],
     defaultColor:'natural', supportsLandscape:true, defaultOrientation:'portrait', defaultView:'tilt-left' },
   android: {
     id:'android', label:'Android', kind:'phone', viewSet:'slab', shadow:'drop',
@@ -207,14 +210,14 @@ function finish(color, liftTo = 0.46, k = 0.55) {
   return c.convertSRGBToLinear();
 }
 // Metals: the colour is the specular tint (F0). No desaturation: the tint is the swatch.
-function finishMetal(color) {
-  return finish(color, 0.5, 0.3);
+function finishMetal(color, lift = 1) {
+  return finish(color, 0.5, 0.3 * lift);
 }
 function makeMetal(color, roughness) {
   return new THREE.MeshPhysicalMaterial({ color: finishMetal(color), metalness: 1, roughness });
 }
-function setMetalColor(mat, color) {
-  mat.color.copy(finishMetal(color));
+function setMetalColor(mat, color, lift) {
+  mat.color.copy(finishMetal(color, lift));
 }
 function makeBackGlass(color, roughness, clearcoat) {
   return new THREE.MeshPhysicalMaterial({ color, metalness: 0, roughness, clearcoat, clearcoatRoughness: 0.45 });
@@ -385,10 +388,13 @@ function bottomPortGeometry(w, h) {
 // ---------------------------------------------------------------------------
 
 const IPHONE_COLORS = {
-  'black-titanium': { frame: '#3A3A3C', fr: 0.36, back: '#232325', br: 0.42, bc: 0.5 },
-  natural:          { frame: '#B5AFA6', fr: 0.36, back: '#C6C0B6', br: 0.42, bc: 0.5 },
-  white:            { frame: '#E3E1DB', fr: 0.34, back: '#F2F1EC', br: 0.42, bc: 0.5 },
-  desert:           { frame: '#C4A48C', fr: 0.36, back: '#D8C0AD', br: 0.42, bc: 0.5 }
+  natural:         { frame: '#B5AFA6', fr: 0.36, back: '#C6C0B6', br: 0.42, bc: 0.5 },
+  silver:          { frame: '#CFCFCD', fr: 0.40, back: '#E2E2E0', br: 0.48, bc: 0.4 },
+  black:           { frame: '#2E2E30', fr: 0.42, back: '#232325', br: 0.48, bc: 0.4, lift: 0.5 },
+  glacier:         { frame: '#B8CAD8', fr: 0.40, back: '#CAD8E3', br: 0.48, bc: 0.4 },
+  burgundy:        { frame: '#5E1626', fr: 0.42, back: '#5E2632', br: 0.48, bc: 0.4, lift: 0.3 },
+  'cosmic-orange': { frame: '#DA6A2C', fr: 0.42, back: '#E0763A', br: 0.48, bc: 0.4 },
+  'deep-blue':     { frame: '#2A3656', fr: 0.42, back: '#33405A', br: 0.48, bc: 0.4, lift: 0.4 }
 };
 
 function buildIphone(ctx) {
@@ -478,11 +484,12 @@ function buildIphone(ctx) {
   return {
     applyColor(id) {
       const c = IPHONE_COLORS[id];
-      setMetalColor(frame, c.frame); frame.roughness = c.fr;
-      setMetalColor(ringMetal, c.frame);
-      setMetalColor(buttonMetal, c.frame);
-      back.color.copy(finish(c.back)); back.roughness = c.br; back.clearcoat = c.bc;
-      plateau.color.copy(finish(c.back));
+      const lift = c.lift ?? 1;
+      setMetalColor(frame, c.frame, lift); frame.roughness = c.fr;
+      setMetalColor(ringMetal, c.frame, lift);
+      setMetalColor(buttonMetal, c.frame, lift);
+      back.color.copy(finish(c.back, 0.46, 0.55 * lift)); back.roughness = c.br; back.clearcoat = c.bc;
+      plateau.color.copy(finish(c.back, 0.46, 0.55 * lift));
       antenna.color.copy(mixColor(c.frame, '#8E8E8C', 0.45));
     }
   };

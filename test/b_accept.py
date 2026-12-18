@@ -213,11 +213,11 @@ with sync_playwright() as p:
         got = ev('__mockup.getState().deviceId')
         if got != want:
             bad.append((start, size, got))
-    ev('__mockup.clearImage()'); ev('__mockup.setDevice("iphone")'); ev('__mockup.setColor("desert")'); ev('__mockup.setView("hero")')
+    ev('__mockup.clearImage()'); ev('__mockup.setDevice("iphone")'); ev('__mockup.setColor("burgundy")'); ev('__mockup.setView("hero")')
     add_file(3024, 1964)
     pg.click('#toast button'); pg.wait_for_timeout(600)
     st = ev('__mockup.getState()')
-    if (st['deviceId'], st['colorId'], st['viewId']) != ('iphone', 'desert', 'hero'):
+    if (st['deviceId'], st['colorId'], st['viewId']) != ('iphone', 'burgundy', 'hero'):
         bad.append(('undo', st['deviceId'], st['colorId'], st['viewId']))
     check('12 moves to the fitting device, undo', not bad, bad)
 
