@@ -1,4 +1,4 @@
-# Frame
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/frame-lockup-dark.svg"><img src="docs/logo/frame-lockup.svg" alt="Frame" height="56"></picture></h1>
 
 Drop in a screenshot, pick a device and a view, export a high-resolution PNG of a realistic 3D device mockup. Free, runs entirely in the browser.
 
