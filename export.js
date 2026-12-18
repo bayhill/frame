@@ -60,36 +60,36 @@ export async function renderComposite(w, h, { silent = false } = {}) {
   if (contextLost(stage)) throw new Error('context-lost');
   const g = guardSize(Math.round(w), Math.round(h));
   if (g.reduced && !silent) toast(`Export size reduced to ${g.w} × ${g.h} px to fit this device.`);
-  const st = getState();
   const shadow = stage.shadow;
-  // composite(src, gw, gh[, shadowSrc]): src is the full-size device layer. shadowSrc, when given,
-  // is a smaller full-frame copy used only to build the drop shadow.
-  const out = await stage.renderExport(g.w, g.h, (src, gw, gh, shadowSrc) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = gw; canvas.height = gh;
+  const dropShadow = shadow.on && shadow.kind === 'drop' && shadow.layers && shadow.intensity > 0;
+  const canvas = document.createElement('canvas');
+  canvas.width = g.w; canvas.height = g.h;
+  try {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('canvas-2d-unavailable');
-    fillBackground(ctx, gw, gh, st.background);
-    if (shadow.on && shadow.kind === 'drop' && shadow.layers && shadow.intensity > 0) {
-      const s = Math.min(1, 1600 / Math.max(gw, gh));
-      const tmp = document.createElement('canvas');
-      tmp.width = Math.max(1, Math.round(gw * s));
-      tmp.height = Math.max(1, Math.round(gh * s));
-      const tctx = tmp.getContext('2d');
-      drawShadow(tctx, shadowSrc || src, shadow.layers, shadow.intensity, Math.min(gw, gh) * s);
-      ctx.save();
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(tmp, 0, 0, gw, gh);
-      ctx.restore();
-      tmp.width = tmp.height = 0;
-    }
-    ctx.drawImage(src, 0, 0, gw, gh);
-    return canvas;
-  });
-  if (contextLost(stage)) throw new Error('context-lost');
-  if (!out || !out.width || !out.height) throw new Error('export-empty');
-  return out;
+    fillBackground(ctx, g.w, g.h, getState().background);
+    stage.renderExport(g.w, g.h, {
+      onShadowSource: dropShadow ? (src, sw, sh) => drawDropShadow(ctx, src, sw, sh, shadow) : null,
+      onTile: (src, x, y, cw, ch) => ctx.drawImage(src, 0, 0, cw, ch, x, y, cw, ch)
+    });
+    if (contextLost(stage)) throw new Error('context-lost');
+  } catch (e) {
+    canvas.width = canvas.height = 0;
+    throw e;
+  }
+  return canvas;
+}
+
+function drawDropShadow(ctx, src, sw, sh, shadow) {
+  const tmp = document.createElement('canvas');
+  tmp.width = sw; tmp.height = sh;
+  drawShadow(tmp.getContext('2d'), src, shadow.layers, shadow.intensity, Math.min(sw, sh));
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(tmp, 0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.restore();
+  tmp.width = tmp.height = 0;
 }
 
 function canvasToBlob(canvas) {

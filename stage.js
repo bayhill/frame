@@ -17,6 +17,11 @@ const GROUND_SHIFT_MM = 7;          // ground shadow sits this far towards the s
 // drop shadow. Mutable for tests.
 export const EXPORT = { tile: 2048, shadowSource: 1600 };
 
+function shadowSourceSize(w, h) {
+  const s = Math.min(1, EXPORT.shadowSource / Math.max(w, h));
+  return [Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s))];
+}
+
 const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const wrapDeg = (a) => ((((a + 180) % 360) + 360) % 360) - 180;
 
@@ -811,18 +816,10 @@ export class Stage {
   }
 
   // ---- export --------------------------------------------------------------
-  /**
-   * Renders the current (target) composition at w x h and calls composite(src, w, h)
-   * synchronously, where src is a canvas holding the full-size device render (transparent).
-   * Up to EXPORT.tile per side src is the GL canvas itself; above that the image is rendered in
-   * tiles (camera.setViewOffset) and assembled on a 2D canvas, so the GL canvas never exceeds
-   * EXPORT.tile x EXPORT.tile. Throws Error('context-lost') if the GL context is lost on the way.
-   * Restores the preview afterwards.
-   */
-  renderExport(w, h, composite) {
+  renderExport(w, h, { onShadowSource, onTile }) {
     w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
     if (w <= EXPORT.tile && h <= EXPORT.tile) {
-      let result, done = false;
+      let done = false;
       this._exportSession(() => {
         const r = this.renderer;
         r.setSize(w, h, false);
@@ -832,27 +829,15 @@ export class Stage {
         this._placeCamera(p, w, h, w / h, p.fov);
         r.render(this.scene, this.camera);
         this._checkLost();
-        result = composite(this.glCanvas, w, h);
+        if (onShadowSource) onShadowSource(this.glCanvas, ...shadowSourceSize(w, h));
+        onTile(this.glCanvas, 0, 0, w, h);
         done = true;
       });
-      if (done) return result;
+      if (done) return;
     }
-    const full = document.createElement('canvas');
-    full.width = w; full.height = h;
-    const fctx = full.getContext('2d');
-    this.renderExportTiled(w, h, {
-      onTile: (src, x, y, cw, ch) => fctx.drawImage(src, 0, 0, cw, ch, x, y, cw, ch)
-    });
-    return composite(full, w, h);
+    this.renderExportTiled(w, h, { onShadowSource, onTile });
   }
 
-  /**
-   * Lower-level tiled export, for callers that composite tile by tile (no full-size copy).
-   * onShadowSource(canvas, sw, sh): optional; called first with a single full-frame render whose
-   *   long edge is at most EXPORT.shadowSource px (same composition), for building the drop shadow.
-   * onTile(canvas, x, y, cw, ch): called per tile; draw canvas (0, 0, cw, ch) at (x, y) in the
-   *   output. All calls happen synchronously inside this call. Throws Error('context-lost').
-   */
   renderExportTiled(w, h, { onShadowSource, onTile }) {
     w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
     this._exportSession(() => {
@@ -860,9 +845,13 @@ export class Stage {
       const p = this.targetParams();
       this._applyPose(p);
       if (onShadowSource) {
-        const s = Math.min(1, EXPORT.shadowSource / Math.max(w, h));
-        const sw = Math.max(1, Math.round(w * s)), sh = Math.max(1, Math.round(h * s));
+        let [sw, sh] = shadowSourceSize(w, h);
         r.setSize(sw, sh, false);
+        const room = Math.min(1, this.gl.drawingBufferWidth / sw, this.gl.drawingBufferHeight / sh);
+        if (room < 1) {
+          sw = Math.max(1, Math.floor(sw * room)); sh = Math.max(1, Math.floor(sh * room));
+          r.setSize(sw, sh, false);
+        }
         this._placeCamera(p, sw, sh, sw / sh, p.fov);
         r.render(this.scene, cam);
         this._checkLost();
