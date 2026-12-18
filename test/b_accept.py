@@ -459,6 +459,55 @@ with sync_playwright() as p:
         check('23 shareable look link', False, str(e)[:200])
     ev('__mockup.setStyle("real")'); ev('__mockup.setDevice("iphone")'); ev('__mockup.setView("front")'); ev('__mockup.setFormat("auto", 2)')
     ev('__mockup.setPadding(0.10)'); ev('__mockup.setShadow(true, 1)'); ev("__mockup.setBackground({ gradient: 'mist' })"); ev("__mockup.setBackground('transparent')")
+
+    try:
+        ev('__mockup.clearImage()'); ev('__mockup.setDevice("iphone")'); ev('__mockup.setView("front")')
+        files = []
+        for i in range(2):
+            buf = io.BytesIO(); Image.new('RGB', (1206, 2622), '#D8DCE0').save(buf, 'PNG')
+            files.append({'name': f'store {i}.png', 'mimeType': 'image/png', 'buffer': buf.getvalue()})
+        pg.set_input_files('#fileInput', files)
+        pg.wait_for_function('() => { const s = __mockup.getState(); return s.shots.length === 2 && s.image && s.image.name === "store 0.png"; }')
+        ev('__mockup.setCaption("Plan your week")')
+        pg.click('#shots .shot:nth-child(2)')
+        pg.wait_for_function('() => __mockup.getState().image.name === "store 1.png"')
+        ev('__mockup.setCaption("Share with friends")')
+        pg.click('#shots .shot:nth-child(1)')
+        pg.wait_for_function('() => __mockup.getState().image.name === "store 0.png"')
+        ev('__mockup.setFormat("store-set", 1)'); ev('__mockup.setBackground("#FFFFFF")')
+        all_hidden = ev('document.getElementById("downloadAllBtn").hidden')
+        label = ev('document.querySelector("#downloadBtn .lbl").textContent')
+        with pg.expect_download(timeout=240000) as dl:
+            pg.click('#downloadBtn')
+        pg.wait_for_function('() => !document.getElementById("downloadBtn").disabled', timeout=240000)
+        z = zipfile.ZipFile(dl.value.path())
+        names = z.namelist()
+        folders = {}
+        for n in names:
+            folder, _, base = n.partition('/')
+            folders.setdefault(folder, []).append(base)
+        bad = [] if z.testzip() is None and all(not n.startswith('/') and '\\' not in n for n in names) else ['zip']
+        for folder, bases in folders.items():
+            w, h = map(int, folder.rsplit('-', 1)[1].split('x'))
+            shots_ = [Image.open(io.BytesIO(z.read(f'{folder}/{n}'))) for n in sorted(bases)]
+            if sorted(bases) != ['01-store 0.png', '02-store 1.png'] or any(s.mode != 'RGB' or s.size != (w, h) for s in shots_):
+                bad.append((folder, bases, [(s.mode, s.size) for s in shots_])); continue
+            diff = ImageChops.difference(shots_[0], shots_[1]).getbbox()
+            band = (0, 0, w, diff[3] + 1) if diff else None
+            dark = [sum(mask(s.crop(band), lambda v: v < 80, True).histogram()[255:]) if band else 0 for s in shots_]
+            if not diff or diff[3] > 0.3 * h or min(dark) < 100:
+                bad.append((folder, diff, dark))
+        st = ev('__mockup.getState()')
+        ev('__mockup.setDevice("browser")')
+        disabled = ev('document.querySelector("#format option[value=store-set]").disabled')
+        fallback = ev('__mockup.getState().format')
+        check('24 store set exports every size', not bad and sorted(folders) == ['iphone-6.3in-1206x2622', 'iphone-6.5in-1284x2778', 'iphone-6.9in-1320x2868']
+              and all_hidden and label == 'Download store set' and st['format'] == 'store-set' and st['image']['name'] == 'store 0.png'
+              and disabled and fallback == 'auto', (dl.value.suggested_filename, names, bad, all_hidden, label, st['format'], st['image'], disabled, fallback))
+    except Exception as e:
+        check('24 store set exports every size', False, str(e)[:200])
+    ev('__mockup.clearImage()'); ev('__mockup.setDevice("iphone")'); ev('__mockup.setView("front")'); ev('__mockup.setFormat("auto", 2)')
+    ev("__mockup.setBackground('transparent')"); ev('__mockup.setShadow(true, 1)')
     print('errors:', errs[:5])
     b.close()
 

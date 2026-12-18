@@ -1,7 +1,7 @@
 // Bootstrap, state store, UI wiring and test hooks.
 import { Stage, CAPTION } from './stage.js';
 import {
-  VIEW_ORDER, VIEW_LABELS, PRESET_IDS, SHADOWS, FORMATS, GRADIENTS, SOLID_PRESETS, AUTO_LONG_EDGE, ORBIT_LIMITS, viewParams, resolveGradient
+  VIEW_ORDER, VIEW_LABELS, PRESET_IDS, SHADOWS, FORMATS, STORE_SIZES, GRADIENTS, SOLID_PRESETS, AUTO_LONG_EDGE, ORBIT_LIMITS, viewParams, resolveGradient
 } from './views.js';
 import { composeScreenCanvas, findStatusBar, makeScreenTexture, decodeImage, thumbnail, logicalSize, screenAspect, notchStrip, touchOnly, ACCEPTED_TYPES } from './screen.js';
 import { makeDemoCanvas, demoKindFor } from './demo.js';
@@ -113,6 +113,7 @@ for (const t of ['pointerleave', 'focusout']) el.toast.addEventListener(t, () =>
 // ---------------------------------------------------------------------------
 const STORAGE_KEY = 'frame.v1';
 const CAPTION_TONES = ['auto', 'dark', 'light'];
+const STORE_SET = 'store-set';
 const defaults = () => ({
   deviceId: 'iphone', colorId: DEVICES.iphone.defaultColor, style: 'real', clayColor: DEFAULT_CLAY, viewId: 'tilt-left', orientation: 'portrait',
   fit: 'fill', glare: false, cleanBar: false,
@@ -169,7 +170,7 @@ function loadPersisted() {
   try { stored = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch (e) { stored = null; }
   const { orbit, background, shadow, ...patch } = validPatch(stored, s.deviceId);
   Object.assign(s, patch, { background: { ...s.background, ...background }, shadow: { ...s.shadow, ...shadow } });
-  keepOpaque(s);
+  normalise(s);
   return s;
 }
 
@@ -181,7 +182,8 @@ function formatOf(id) {
   return FORMATS.find((f) => f.id === id) || FORMATS[0];
 }
 
-function keepOpaque(s) {
+function normalise(s) {
+  if (s.format === STORE_SET && !STORE_SIZES[s.deviceId]) s.format = 'auto';
   if (formatOf(s.format).opaque && s.background.type === 'transparent') s.background.type = 'solid';
 }
 
@@ -398,7 +400,8 @@ function computeTarget({ keepOrbit = false } = {}) {
 
 function frameTarget(t) {
   const fmt = formatOf(state.format);
-  t.frameAspect = fmt.id === 'auto' ? stage.computeAutoAspect(t) : fmt.w / fmt.h;
+  const size = canvasSize(fmt);
+  t.frameAspect = fmt.id === 'auto' ? stage.computeAutoAspect(t) : size.w / size.h;
   t.captionSpace = stage.captionSpace(t.frameAspect, t.padding);
   return t;
 }
@@ -453,9 +456,25 @@ function retarget({ animate = true, keepOrbit = false, tweenKeys } = {}) {
   syncSize();
 }
 
+let storeIndex = 0;
+function storeSizes() {
+  const swap = effOrientation() === 'landscape';
+  return (STORE_SIZES[state.deviceId] || []).map(({ name, w, h }) => {
+    const [W, H] = swap ? [h, w] : [w, h];
+    return { folder: `${name}-${W}x${H}`, w: W, h: H };
+  });
+}
+
+function canvasSize(fmt) {
+  return fmt.id === STORE_SET ? storeSizes()[storeIndex] : fmt;
+}
+
 function outputSize() {
   const fmt = formatOf(state.format);
-  if (fmt.fixed) return { w: fmt.w, h: fmt.h };
+  if (fmt.fixed) {
+    const { w, h } = canvasSize(fmt);
+    return { w, h };
+  }
   const s = state.scale;
   if (fmt.id === 'auto') {
     const A = stage.targetParams().frameAspect;
@@ -475,7 +494,7 @@ async function setState(patch, { animate = true } = {}) {
   if (patch.background) patch = { ...patch, background: { ...state.background, ...patch.background } };
   if (patch.shadow) patch = { ...patch, shadow: { ...state.shadow, ...patch.shadow } };
   Object.assign(state, patch);
-  keepOpaque(state);
+  normalise(state);
   syncCaption();
 
   const deviceChanged = 'deviceId' in patch && patch.deviceId !== prev.deviceId;
@@ -1016,7 +1035,7 @@ function wireControls() {
   });
   el.downloadBtn.addEventListener('click', doDownload);
   el.copyBtn.addEventListener('click', doCopy);
-  el.downloadAllBtn.addEventListener('click', doDownloadAll);
+  el.downloadAllBtn.addEventListener('click', () => downloadSet(el.downloadAllBtn));
   el.shareBtn.addEventListener('click', shareLook);
   window.addEventListener('hashchange', () => applyUrlLook());
 }
@@ -1069,7 +1088,8 @@ function syncExportButtons() {
   const fixed = !!formatOf(state.format).fixed;
   el.scaleSeg.querySelectorAll('button').forEach((b) => { b.disabled = busy || fixed; });
 }
-const buttonLabel = (btn) => (btn === el.downloadBtn ? 'Download PNG' : btn === el.copyBtn ? 'Copy image' : `Download all ${shots.length} as ZIP`);
+const isStoreSet = () => state.format === STORE_SET;
+const buttonLabel = (btn) => (btn === el.downloadBtn ? (isStoreSet() ? 'Download store set' : 'Download PNG') : btn === el.copyBtn ? 'Copy image' : `Download all ${shots.length} as ZIP`);
 function setBusy(btn, on) {
   if (on) exportFocus = document.activeElement;
   busy = on;
@@ -1080,6 +1100,7 @@ function setBusy(btn, on) {
 }
 
 async function doDownload() {
+  if (isStoreSet()) return downloadSet(el.downloadBtn);
   if (busy || glLost) return;
   setBusy(el.downloadBtn, true);
   await new Promise((r) => setTimeout(r, 30)); // let the button state paint
@@ -1094,37 +1115,46 @@ async function doDownload() {
   }
 }
 
-/** Every shot with the current look, rendered one at a time into a single ZIP. */
-async function doDownloadAll() {
-  if (busy || glLost || editing || shots.length < 2) return;
-  const active = state.image;
-  const list = shots.slice();
-  const label = el.downloadAllBtn.querySelector('.lbl');
-  setBusy(el.downloadAllBtn, true);
+async function downloadSet(btn) {
+  const store = isStoreSet();
+  if (busy || glLost || editing || (!store && shots.length < 2)) return;
+  const { image: active, orientation } = state;
+  const list = shots.length ? shots.slice() : [null];
+  const total = list.length * (store ? storeSizes().length : 1);
+  const label = btn.querySelector('.lbl');
+  setBusy(btn, true);
   // The look must not change half-way through a set.
   el.settings.inert = el.stage.inert = true;
   try {
     const files = [];
     let reduced = null;
     for (let i = 0; i < list.length; i++) {
-      label.textContent = el.progress.textContent = `Rendering ${i + 1} of ${list.length}`;
-      await activate(list[i], { animate: false });
-      await stage.nextFrame();
-      const { w, h } = outputSize();
-      const g = exporter.guardSize(w, h);
-      if (g.reduced) reduced = g;
-      files.push({ name: exporter.setFileName(i, list.length, list[i].name), blob: await exporter.renderPNG(w, h) });
+      if (list[i] !== state.image) await activate(list[i], { animate: false });
+      const name = exporter.setFileName(i, list.length, list[i] ? list[i].name : 'screen');
+      const sizes = store ? storeSizes() : [null];
+      for (let j = 0; j < sizes.length; j++) {
+        label.textContent = el.progress.textContent = `Rendering ${files.length + 1} of ${total}`;
+        storeIndex = j;
+        if (store) retarget({ animate: false });
+        await stage.nextFrame();
+        const { w, h } = outputSize();
+        const g = exporter.guardSize(w, h);
+        if (g.reduced) reduced = g;
+        files.push({ name: store ? `${sizes[j].folder}/${name}` : name, blob: await exporter.renderPNG(w, h) });
+      }
     }
     label.textContent = el.progress.textContent = 'Saving';
-    await exporter.downloadSet(files, reduced);
+    await exporter.downloadSet(files, reduced, store ? 'store-set' : 'mockups');
   } catch (e) {
     console.error('Export failed:', e);
     toast(exporter.EXPORT_FAILED);
   } finally {
     el.progress.textContent = '';
     el.settings.inert = el.stage.inert = false;
-    if (active) await activate(active, { animate: false }).catch(() => {});
-    setBusy(el.downloadAllBtn, false);
+    storeIndex = 0;
+    if (state.image !== active || state.orientation !== orientation) await activate(active, { animate: false, patch: { orientation } }).catch(() => {});
+    else if (store) retarget({ animate: false });
+    setBusy(btn, false);
   }
 }
 
@@ -1209,8 +1239,9 @@ function syncBackground() {
 function syncShots() {
   const many = shots.length > 1;
   el.addBtn.hidden = !shots.length || shots.length >= MAX_SHOTS;
-  el.clearBtn.hidden = el.shots.hidden = el.downloadAllBtn.hidden = !many;
-  if (!busy) el.downloadAllBtn.querySelector('.lbl').textContent = buttonLabel(el.downloadAllBtn);
+  el.clearBtn.hidden = el.shots.hidden = !many;
+  el.downloadAllBtn.hidden = !many || isStoreSet();
+  if (!busy) for (const b of [el.downloadBtn, el.downloadAllBtn]) b.querySelector('.lbl').textContent = buttonLabel(b);
   const have = Array.from(el.shots.children);
   if (!many) { el.shots.textContent = ''; return; }
   if (have.length !== shots.length || have.some((b, i) => b.shot !== shots[i])) {
@@ -1271,6 +1302,7 @@ function syncUI() {
   el.shadowOut.textContent = `${Math.round(state.shadow.intensity * 100)}%`;
   setFill(el.shadowStrength);
   el.format.value = state.format;
+  el.format.querySelector(`[value="${STORE_SET}"]`).disabled = !STORE_SIZES[state.deviceId];
   const minPad = Math.round(presetParams().pad * 100);
   const pad = Math.max(Math.round(state.padding * 100), minPad);
   el.padding.min = minPad;

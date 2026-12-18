@@ -223,9 +223,9 @@ async function zipBlob(files) {
 }
 
 /** Save rendered shots as one ZIP. reduced: { w, h } when the size was cut to fit this device. */
-export async function downloadSet(files, reduced = null) {
+export async function downloadSet(files, reduced = null, prefix = 'mockups') {
   const st = ctxRef.getState();
-  const name = `mockups-${st.deviceId}-${st.viewId}-${files.length}.zip`;
+  const name = `${prefix}-${st.deviceId}-${st.viewId}-${files.length}.zip`;
   return saveBlob(await zipBlob(files), name, { count: files.length },
     reduced ? ` Size reduced to ${reduced.w} × ${reduced.h} px to fit this device.` : '');
 }

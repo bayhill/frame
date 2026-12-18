@@ -10,7 +10,7 @@ Drop in a screenshot, pick a device and a view, export a high-resolution PNG of 
 - Background: transparent, solid colour, or a gradient from a preset or your own two colours; soft drop shadow
 - Export: 1x, 2x or 4x PNG, or copy to clipboard for PowerPoint and Keynote
 - Captions: a headline above the device, one per screenshot
-- App Store sizes for iPhone and iPad, saved as PNGs without an alpha channel
+- Store sizes: single App Store sizes for iPhone and iPad, or a store set with the main App Store or Google Play sizes for the device in one ZIP, a folder per size, all as PNGs without an alpha channel
 - Shareable looks: copy a link that carries every setting but your screenshot, so a team's mockups match
 - Sets: drop several screenshots, style them once and download them all as a ZIP
 - Clean status bar: 9:41, full signal and a full battery on phone screenshots
@@ -32,7 +32,7 @@ Needs import maps and WebGL2: Safari 16.4, Chrome 89 or Firefox 108 or later.
 ```
 npm run serve                  # in one terminal
 pip install playwright pillow && python3 -m playwright install chromium
-npm test                       # 22 acceptance checks
+npm test                       # 23 acceptance checks
 npm run shots                  # every device and view into test/out
 ```
 See `test/README.md` for the other scripts and `CLAUDE.md` for architecture and open items.

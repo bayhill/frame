@@ -57,8 +57,28 @@ export const FORMATS = [
   { id: '1:1',             label: 'Square',                w: 1600, h: 1600 },
   { id: '9:16',            label: 'Story',                 w: 1080, h: 1920 },
   { id: 'appstore-iphone', label: 'App Store iPhone 6.9"', w: 1320, h: 2868, fixed: true, opaque: true },
-  { id: 'appstore-ipad',   label: 'App Store iPad 13"',    w: 2064, h: 2752, fixed: true, opaque: true }
+  { id: 'appstore-ipad',   label: 'App Store iPad 13"',    w: 2064, h: 2752, fixed: true, opaque: true },
+  { id: 'store-set',       label: 'Store set (all sizes)', fixed: true, opaque: true }
 ];
+
+export const STORE_SIZES = {
+  iphone: [
+    { name: 'iphone-6.9in', w: 1320, h: 2868 },
+    { name: 'iphone-6.5in', w: 1284, h: 2778 },
+    { name: 'iphone-6.3in', w: 1206, h: 2622 }
+  ],
+  ipad: [
+    { name: 'ipad-13in', w: 2064, h: 2752 },
+    { name: 'ipad-12.9in', w: 2048, h: 2732 }
+  ],
+  macbook: [
+    { name: 'mac', w: 2880, h: 1800 },
+    { name: 'mac', w: 1440, h: 900 }
+  ],
+  android: [
+    { name: 'google-play-phone', w: 1080, h: 1920 }
+  ]
+};
 
 export const AUTO_LONG_EDGE = 1600;
 
