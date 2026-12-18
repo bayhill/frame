@@ -1,4 +1,4 @@
-// Compositing, size guard, PNG download and clipboard (SPEC 8).
+// Compositing, size guard, PNG download and clipboard.
 import { drawShadow, drawCaption } from './stage.js';
 import { FORMATS, resolveGradient } from './views.js';
 import { capArea } from './screen.js';

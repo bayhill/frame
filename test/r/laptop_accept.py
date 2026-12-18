@@ -1,4 +1,4 @@
-"""REVIEW item 2 acceptance for the MacBook ground shadow + framing."""
+"""Acceptance for the MacBook ground shadow and framing."""
 import sys, os, base64, re, io
 from playwright.sync_api import sync_playwright
 from PIL import Image

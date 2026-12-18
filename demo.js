@@ -1,4 +1,4 @@
-// Procedural demo screenshots for the fictional colour app "Palette" (SPEC 6.2).
+// Procedural demo screenshots for the fictional colour app "Palette".
 
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif';
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace';

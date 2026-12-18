@@ -1,4 +1,4 @@
-"""Engineer B: automated acceptance checks 1-11 from SPEC 9.2, plus 12-21 for later features.
+"""Automated acceptance checks.
 python3 test/b_accept.py [--query debug] [--quick]
 """
 import argparse, base64, io, os, re, sys, time

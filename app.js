@@ -1206,7 +1206,7 @@ const ready = stage.nextFrame().then(() => {
 });
 
 // ---------------------------------------------------------------------------
-// Test hooks (SPEC 9.1)
+// Test hooks
 // ---------------------------------------------------------------------------
 async function apply(patch) {
   await setState(patch, { animate: false });

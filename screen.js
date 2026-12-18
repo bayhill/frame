@@ -1,4 +1,4 @@
-// Screenshot to screen canvas / CanvasTexture (SPEC 6.1).
+// Screenshot to screen canvas / CanvasTexture.
 import * as THREE from 'three';
 import { drawStatusBar } from './demo.js';
 

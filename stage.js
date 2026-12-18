@@ -1,5 +1,5 @@
 // Renderer, environment, lights, group hierarchy, framing, orbit, transitions,
-// on-demand render loop and the shadow layer (SPEC 1, 4, 5).
+// on-demand render loop and the shadow layer.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SHADOWS, ORBIT_LIMITS, STUDIO } from './views.js';
@@ -58,7 +58,7 @@ let fbCanvas = null;
 /**
  * Draw soft shadow layers for the opaque parts of src onto ctx.
  * ctx must have the same aspect as src. Mctx is M (min frame side) in ctx pixels.
- * Layer fields: dy, blur, a (SPEC 4.2) plus optional dx (fraction of M, positive = right) and
+ * Layer fields: dy, blur, a plus optional dx (fraction of M, positive = right) and
  * scale (about the canvas centre, which is the frame centre in preview and export).
  */
 export function drawShadow(ctx, src, layers, intensity, Mctx) {
@@ -799,7 +799,7 @@ export class Stage {
     return captionSpaceFor(this.captionLines(aspect, padding));
   }
 
-  /** Auto (tight) aspect for params p (SPEC 5.3). */
+  /** Auto (tight) aspect for params p. */
   computeAutoAspect(p) {
     let A = this._autoAspect(p, 0);
     let space = this.captionSpace(A, p.padding);

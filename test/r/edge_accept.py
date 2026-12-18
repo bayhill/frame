@@ -1,4 +1,4 @@
-"""REVIEW item 5: with drop shadow on (150%) and transparent bg, all four edge rows are alpha 0."""
+"""With drop shadow on (150%) and transparent bg, all four edge rows are alpha 0."""
 import sys, os, base64, re, io
 from playwright.sync_api import sync_playwright
 from PIL import Image

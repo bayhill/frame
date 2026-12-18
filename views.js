@@ -22,7 +22,7 @@ export const VIEWS = {
     hero:         { rx: 0,   az: -32, el: 12,    roll: -8, fov: 24, shadow: 'dramatic', pad: 0.14 },
     flat:         { rx: -90, az: -18, el: 58,    roll: 0,  fov: 22, shadow: 'contact',  pad: 0.10 }
   },
-  // Longer lenses than the slab set (REVIEW 3): at fov 22 the base front rendered ~1.29x wider than the lid.
+  // Longer lenses than the slab set: at fov 22 the base front rendered ~1.29x wider than the lid.
   laptop: {
     front:        { rx: 0, az: 0,   el: 9,  roll: 0, fov: 12, ground: 1.0, pad: 0.10 },
     'tilt-left':  { rx: 0, az: -28, el: 14, roll: 0, fov: 14, ground: 1.0, pad: 0.10 },

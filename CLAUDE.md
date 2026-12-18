@@ -15,12 +15,10 @@ Browser tool that puts a screenshot onto a realistic 3D device (iPhone, Android,
 - `app.js`: state store (`setState(patch, {animate})`, persisted as `frame.v1` in localStorage), UI wiring, drag/drop/paste, shortcuts, `window.__mockup` test hooks. Dropped, pasted or browsed screenshots move to the device they clearly fit (`betterDevice`), with Undo; the test hooks never do. Several screenshots form a set (`shots`; `state.image` is the active one and the only one with a decoded bitmap) that shares one look; each shot has its own caption (`shot.caption`, `state.caption` for the demo screen, which the first shot of a new set takes over); the caption colour (`captionTone`) is shared.
 - `stage.js`: renderer, procedural studio environment (built from `STUDIO` in `views.js`, rotates with camera), framing solver, OrbitControls, tweens, drop shadow layer, caption (`captionLines`, balanced breaks, `drawCaption`, drawn on its own layer and in the export; its height is reserved as extra top padding, `captionSpace`), MacBook ground shadow, tiled export (`renderExport`, `renderExportTiled`), context-loss handling. `?debug` exposes `window.__stage`.
 - `views.js`: view presets per device class (camera az/el/fov, padding), shadow presets, formats, backgrounds, studio lights (`STUDIO`). Pure data.
-- `devices.js`: `DEVICES`, `DEVICE_ORDER`, `buildDevice(id, {colorId, screenTexture, urlText})`. Contract in SPEC.md section 2: mm units, centred at origin, screen faces +Z, UV v=1 at top. Screen glare is a shader patch (`addGlass`) on the screen, border and island or notch that mirrors the `STUDIO` cards plus glass-only `panels`; off adds nothing to the pixels.
+- `devices.js`: `DEVICES`, `DEVICE_ORDER`, `buildDevice(id, {colorId, screenTexture, urlText})`. Device contract: mm units, group centred on the origin; slab devices are built upright (width X, height Y, depth Z, screen facing +Z, top at +Y), the MacBook has its base in the XZ plane with the front edge at +Z and the lid tilted back 12 degrees; `screenMesh` UVs span 0..1 over the screen with v=1 at the top, so a canvas texture shows upright; the screen has rounded corners as geometry, not alpha; landscape is not the builder's concern (`orientGroup` and `screen.js` handle it); materials are created per instance and `dispose()` leaves the app's screen texture alone; front glass, screen, island, notch or punch-hole sit 0.02, 0.05 and 0.08 mm above the front face to avoid z-fighting; no shadow maps, no logos; `framePoints` are the bounding box corners (MacBook: base corners plus lid corners) and `groundShadow` is null except on the MacBook. Screen glare is a shader patch (`addGlass`) on the screen, border and island or notch that mirrors the `STUDIO` cards plus glass-only `panels`; off adds nothing to the pixels.
 - `screen.js`: fill/fit, letterbox colour, landscape pre-rotation, texture resolution, status bar detection and cleaning (`findStatusBar`), black strip above full-screen Mac windows (`notchStrip`).
 - `demo.js`: built-in "Palette" demo screenshots per device.
 - `export.js`: compositing, size guards (16.7 MP on touch devices), PNG download (RGB without alpha for the App Store formats), set download as a store-only ZIP, clipboard copy.
-- `SPEC.md`: original architecture spec (sections 4, 4.2, the glare overlay and the laptop rows of 5.1 are superseded by the code: studio env, two-plane ground shadow, reflected glare, laptop fov 12 to 16).
-- `REVIEW.md`: design/engineering review; P0 and P1 items are done, see "Open items" below for what is left.
 - `docs/renders/`: reference renders of the current state.
 
 ## Running
@@ -38,7 +36,7 @@ Tests launch Chrome with SwiftShader flags so results match across machines; a r
 ## Open items
 - Desert titanium reads slightly peach in direct highlights (colour table tweak in `devices.js`).
 - MacBook chin under the screen is tall; shortening the lid needs the hinge and `framePoints` moved too.
-- REVIEW P2 leftovers: MacBook feet, HDMI port detail, antenna bands on bevels, speaker grille moire at grazing angles.
+- Detail leftovers: MacBook feet, HDMI port detail, antenna bands on bevels, speaker grille moire at grazing angles.
 - Not yet tested in real Safari or on iPad.
 - Status bar cleaning and the notch strip have only been tested on synthetic screenshots.
 - Ideas: multi-device compositions, video/turntable export.
