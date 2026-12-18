@@ -158,6 +158,9 @@ export function composeScreenCanvas({ source, device, orientation, fit = 'fill',
 
   const imageAspect = sw / sh;
   const sAspect = lw / lh;
+  const s = fit === 'fit' ? Math.min(cw / sw, ch / sh) : Math.max(cw / sw, ch / sh);
+  const dw = sw * s, dh = sh * s;
+  const ox = (cw - dw) / 2, oy = fit === 'fit' ? (ch - dh) / 2 : 0;
 
   if (strip) {
     ctx.fillStyle = '#000000';
@@ -165,9 +168,6 @@ export function composeScreenCanvas({ source, device, orientation, fit = 'fill',
     const top = Math.round(strip * ch);
     ctx.drawImage(source, 0, top, cw, ch - top);
   } else if (fit === 'fit') {
-    const s = Math.min(cw / sw, ch / sh);
-    const dw = sw * s, dh = sh * s;
-    const ox = (cw - dw) / 2, oy = (ch - dh) / 2;
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, cw, ch);
     // Each band matches its own neighbouring edge of the image.
@@ -186,14 +186,11 @@ export function composeScreenCanvas({ source, device, orientation, fit = 'fill',
   } else {
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, cw, ch);
-    const s = Math.max(cw / sw, ch / sh);
-    const dw = sw * s, dh = sh * s;
-    ctx.drawImage(source, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+    ctx.drawImage(source, ox, oy, dw, dh);
   }
 
   if (statusBar && !rotate) {
-    const s = fit === 'fit' ? Math.min(cw / sw, ch / sh) : Math.max(cw / sw, ch / sh);
-    const dh = sh * s, oy = (ch - dh) / 2, unit = cw / 100;
+    const unit = cw / 100;
     const y1 = oy + statusBar.bottom * dh;
     ctx.fillStyle = statusBar.bg;
     ctx.fillRect(0, 0, cw, Math.ceil(y1) + 1);
