@@ -2,6 +2,9 @@
   "name": "frame-mockup",
   "version": "0.2.0",
   "description": "Browser-based 3D device mockup generator (three.js, procedural devices)",
+  "repository": "github:bayhill/frame",
+  "homepage": "https://github.com/bayhill/frame#readme",
+  "bugs": "https://github.com/bayhill/frame/issues",
   "type": "module",
   "bin": {
     "frame": "bin/frame.mjs"
