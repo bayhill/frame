@@ -76,7 +76,7 @@ Android phone screenshots and landscape Android tablet screenshots therefore nee
 - `--orientation` applies to every image. `landscape` is an error on `macbook` and `browser`.
 - `fill` covers the screen and crops what does not fit. `fit` shows the whole screenshot.
 - `--clean-status-bar` replaces the status bar with 9:41, full signal and a full battery. It only acts on `iphone` and `android` in portrait, when a status bar is found in the screenshot and the screenshot's shape is within 3% of the phone's screen. Otherwise the image is left as it is, without a warning.
-- The two switches can turn a setting on, not off. They cannot undo what a look turned on.
+- The switches on this sheet (`--glare`, `--clean-status-bar` and `--panorama`) can turn a setting on, not off. They cannot undo what a look turned on.
 
 ### Background and shadow
 
@@ -94,6 +94,7 @@ Hex colours have six digits and can be written with or without `#`.
 |---|---|---|
 | `--format <id>` | See the table below | `auto` |
 | `--scale <n>` | `1`, `2`, `4` | 2 |
+| `--panorama` | Switch | Off |
 
 | Format | Size at scale 1 | Scales | Alpha |
 |---|---|---|---|
@@ -110,6 +111,14 @@ Hex colours have six digits and can be written with or without `#`.
 - Formats that do not scale ignore `--scale`.
 - Formats without alpha are written as RGB PNGs. A transparent background becomes the solid colour `#F4F3F0` there, even when `--background transparent` is given, so set a colour or gradient to choose your own.
 - `appstore-iphone` and `appstore-ipad` keep their portrait size in landscape. `store-set` swaps width and height in landscape, so a set that mixes portrait and landscape screenshots writes both kinds of folder, such as `ipad-13in-2064x2752` and `ipad-13in-2752x2064`.
+
+**Panorama.** `--panorama` joins the set into one strip that runs across the frames, so the screenshots read as one picture when they sit side by side in a store listing:
+
+- The devices move towards the middle of the set by up to a third of a frame, so a device can cross into the next frame and overlap its neighbour. Each one also sits a little lower than the one before it.
+- The gradient runs once across the whole strip, from the first frame to the last, in place of once per frame.
+- Every caption stays centred in its own frame, and all captions share the height of the tallest one, so the devices line up. The automatic caption colour is chosen per frame, so a strip that runs from dark to light gets light captions at one end and dark ones at the other.
+- The files keep their names and sizes: one frame per screenshot, in order.
+- It needs two or more screenshots, `iphone` or `android`, portrait, and a format without alpha (`appstore-iphone`, `appstore-ipad` or `store-set`). Anything else is an error.
 
 **Store set sizes.** One folder per size, named `<name>-<width>x<height>`:
 
@@ -138,7 +147,7 @@ Hex colours have six digits and can be written with or without `#`.
 |---|---|
 | `--look <link or code>` | A look copied from Frame with the link button: the full link ending in `#look=v1.…`, or the bare `v1.…` code |
 
-A look carries the device, view, background, shadow and format settings on this sheet, but not the screenshots or captions. It also carries three settings that have no option of their own: the camera angle of a free orbit, the caption colour, and the address shown in the browser window.
+A look carries the device, view, background, shadow and format settings on this sheet, panorama included, but not the screenshots or captions. A panorama from a look is used when the set allows it and left out, without an error, when it does not. It also carries three settings that have no option of their own: the camera angle of a free orbit, the caption colour, and the address shown in the browser window.
 
 ### Other
 
@@ -158,7 +167,8 @@ A look carries the device, view, background, shadow and format settings on this 
 4. Without a look, `--device` is applied.
 5. `--style` and `--clay-colour`, then `--colour`.
 6. `--view`, `--fit`, `--glare`, `--clean-status-bar`, `--background`, `--shadow`, `--format` with `--scale`, `--padding`.
-7. Captions and `--orientation` are set on every image, and the files are rendered.
+7. `--panorama` is switched on and checked against the set.
+8. Captions and `--orientation` are set on every image, and the files are rendered.
 
 So an option always wins over the look, and an explicit device always wins over the automatic one.
 
@@ -184,7 +194,7 @@ mockups/01-home.png  1735x3200
 
 Errors go to standard error as `frame: <message>`. For exit code 2 a second line points to `--help`.
 
-Most arguments are checked before Chrome starts. Four are checked after the screenshots are loaded, because they depend on the final device: a finish the device does not have, `landscape` on a device that cannot turn, `store-set` on the browser, and a look with no usable settings. No files are written in those cases. If rendering fails part way through a set, the files already written stay in place.
+Most arguments are checked before Chrome starts. Five are checked after the screenshots are loaded, because they depend on the final device or the set: a finish the device does not have, `landscape` on a device that cannot turn, `store-set` on the browser, a look with no usable settings, and `--panorama` on a set it cannot join. No files are written in those cases. If rendering fails part way through a set, the files already written stay in place.
 
 ## Examples
 
@@ -211,6 +221,15 @@ frame tablet-wide.png --device android-tablet --colour rose --view floating
 frame home.png settings.png --captions captions.txt --format appstore-iphone
 # mockups/01-home.png  1320x2868
 # mockups/02-settings.png  1320x2868
+
+frame home.png settings.png profile.png --format appstore-iphone --background fjord --panorama
+# mockups/01-home.png  1320x2868      one strip across three frames, the middle phone overlapped by its neighbours
+# mockups/02-settings.png  1320x2868
+# mockups/03-profile.png  1320x2868
+
+frame home.png settings.png --device android --view angled-right --format store-set --background 1F2A5C,C8553D --panorama --out store
+# store/google-play-phone-1080x1920/01-home.png  1080x1920      two phones that meet at the seam
+# store/google-play-phone-1080x1920/02-settings.png  1080x1920
 
 frame home.png --look 'https://bayhill.github.io/frame/#look=v1.…' --device ipad
 # mockups/01-home.png  1600x1600    the look's square format, on an iPad in its default finish

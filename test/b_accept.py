@@ -526,6 +526,59 @@ with sync_playwright() as p:
               and disabled and fallback == 'auto', (dl.value.suggested_filename, names, bad, all_hidden, label, st['format'], st['image'], disabled, fallback))
     except Exception as e:
         check('24 store set exports every size', False, str(e)[:200])
+    try:
+        ev('__mockup.clearImage()'); ev('__mockup.setDevice("iphone")'); ev('__mockup.setView("tilt-right")')
+        colours = ['#C02020', '#20A040', '#2040C0']
+        files = []
+        for i, colour in enumerate(colours):
+            buf = io.BytesIO(); Image.new('RGB', (1206, 2622), colour).save(buf, 'PNG')
+            files.append({'name': f'pano {i}.png', 'mimeType': 'image/png', 'buffer': buf.getvalue()})
+        pg.set_input_files('#fileInput', files)
+        pg.wait_for_function('() => { const s = __mockup.getState(); return s.shots.length === 3 && !s.busy; }')
+        ev('__mockup.setFormat("appstore-iphone", 1)'); ev('__mockup.setBackground({ from: "#101010", to: "#F0F0F0" })')
+        off_row = ev('document.getElementById("panoramaRow").hidden')
+        ev('__mockup.setPanorama(true)')
+        pg.click('#shots .shot:nth-child(2)')
+        pg.wait_for_function('() => __mockup.getState().image.name === "pano 1.png"')
+        label = ev('document.querySelector("#downloadBtn .lbl").textContent')
+        all_hidden = ev('document.getElementById("downloadAllBtn").hidden')
+        active = ev('__mockup.getState().panoramaActive')
+        painted = '''(id) => { const c = document.getElementById(id); if (c.width < 2) return false;
+          const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+          for (let i = 3; i < d.length; i += 4 * 97) if (d[i] > 200) return true; return false; }'''
+        pg.wait_for_function(f'() => ({painted})("under") && ({painted})("over")', timeout=60000)
+        rendered = ev('__mockup.renderFiles()')
+        pg.wait_for_timeout(600)
+        box = ev('(() => { const r = document.getElementById("frameOutline").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()')
+        shown = Image.open(io.BytesIO(pg.screenshot())).convert('RGB').getpixel((int(box[0]), int(box[1])))
+        restored = all(abs(c - int(colours[1][i:i + 2], 16)) <= 12 for c, i in zip(shown, (1, 3, 5)))
+        frames = [Image.open(io.BytesIO(base64.b64decode(f['data']))) for f in rendered]
+        names = [f['name'] for f in rendered]
+        shape = names == ['01-pano 0.png', '02-pano 1.png', '03-pano 2.png'] and all(f.mode == 'RGB' and f.size == (1320, 2868) for f in frames)
+        w, h = frames[0].size
+        from PIL import ImageStat
+        seams = []
+        for left, right in zip(frames, frames[1:]):
+            diff = ImageChops.difference(left.crop((w - 1, 0, w, h)), right.crop((0, 0, 1, h)))
+            seams.append(max(ImageStat.Stat(diff).mean))
+        near = lambda px, colour: all(abs(c - int(colour[i:i + 2], 16)) <= 2 for c, i in zip(px, (1, 3, 5)))
+        middle = [frames[1].getpixel((int(x * w), h // 2)) for x in (0.04, 0.5, 0.93)]
+        fan = all(near(px, colour) for px, colour in zip(middle, colours))
+        ramp = [sum(f.getpixel((w // 2, 4))) for f in frames]
+        code = ev('__mockup.lookCode()')
+        ev('__mockup.setPanorama(false)')
+        off = (ev('__mockup.getState().panoramaActive'), ev('document.querySelector("#downloadBtn .lbl").textContent'), ev(f'({painted})("over")'))
+        ev(f'__mockup.applyLook("{code}")')
+        back = ev('__mockup.getState().panorama')
+        ev('__mockup.setOrientation("landscape")')
+        landscape = ev('__mockup.getState()')
+        ev('__mockup.setOrientation("portrait")'); ev('__mockup.setPanorama(false)')
+        check('25 panorama joins a set into one strip', shape and max(seams) < 3 and fan and restored and ramp[0] < ramp[1] < ramp[2] and not off_row and active
+              and label == 'Download panorama' and all_hidden and off == (False, 'Download PNG', False) and back is True
+              and landscape['panorama'] is True and landscape['panoramaActive'] is False,
+              (names, [(f.mode, f.size) for f in frames], [round(v, 2) for v in seams], middle, shown, ramp, off_row, active, label, all_hidden, off, back))
+    except Exception as e:
+        check('25 panorama joins a set into one strip', False, str(e)[:200])
     ev('__mockup.clearImage()'); ev('__mockup.setDevice("iphone")'); ev('__mockup.setView("front")'); ev('__mockup.setFormat("auto", 2)')
     ev("__mockup.setBackground('transparent')"); ev('__mockup.setShadow(true, 1)')
     print('errors:', errs[:5])

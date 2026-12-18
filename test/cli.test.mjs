@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deflateSync } from 'node:zlib';
+import { deflateSync, inflateSync } from 'node:zlib';
 
 const BIN = fileURLToPath(new URL('../bin/frame.mjs', import.meta.url));
 const LOOK_16_9 = 'v1.eyJkZXZpY2VJZCI6ImlwaG9uZSIsImNvbG9ySWQiOiJuYXR1cmFsIiwic3R5bGUiOiJyZWFsIiwiY2xheUNvbG9yIjoiI0NGQ0JDNCIsInZpZXdJZCI6ImZyb250Iiwib3JpZW50YXRpb24iOiJwb3J0cmFpdCIsImZpdCI6ImZpbGwiLCJnbGFyZSI6ZmFsc2UsImNsZWFuQmFyIjpmYWxzZSwiYmFja2dyb3VuZCI6eyJ0eXBlIjoic29saWQiLCJjb2xvciI6IiMyRjVEN0MiLCJncmFkaWVudElkIjoibWlzdCIsImZyb20iOiIjRjRGM0YwIiwidG8iOiIjRDlERUUyIn0sInNoYWRvdyI6eyJvbiI6dHJ1ZSwiaW50ZW5zaXR5IjoxfSwiZm9ybWF0IjoiMTY6OSIsInNjYWxlIjoxLCJwYWRkaW5nIjowLjEsInVybFRleHQiOiJ5b3VycHJvZHVjdC5jb20iLCJjYXB0aW9uVG9uZSI6ImF1dG8ifQ';
@@ -49,6 +49,20 @@ function solidPNG(w, h, [r, g, b]) {
 function pngInfo(file) {
   const bytes = readFileSync(file);
   return { w: bytes.readUInt32BE(16), h: bytes.readUInt32BE(20), colourType: bytes[25] };
+}
+
+function pngPixel(file, x, y) {
+  const bytes = readFileSync(file);
+  const parts = [];
+  for (let at = 8; at < bytes.length;) {
+    const length = bytes.readUInt32BE(at);
+    if (bytes.toString('latin1', at + 4, at + 8) === 'IDAT') parts.push(bytes.subarray(at + 8, at + 8 + length));
+    at += 12 + length;
+  }
+  const rows = inflateSync(Buffer.concat(parts));
+  const row = y * (1 + bytes.readUInt32BE(16) * 3);
+  assert.equal(rows[row], 0);
+  return Array.from(rows.subarray(row + 1 + x * 3, row + 4 + x * 3));
 }
 
 function frame(out, ...args) {
@@ -97,6 +111,17 @@ test('the store set writes a folder per size', { timeout: RENDER_TIMEOUT }, () =
       assert.deepEqual(pngInfo(join(dir, 'store', folder, name)), { w, h, colourType: 2 });
     }
   }
+});
+
+test('a panorama carries the devices across the seam between two frames', { timeout: RENDER_TIMEOUT }, () => {
+  succeeded(frame('joined', '--format', 'appstore-iphone', '--background', 'FFFFFF', '--shadow', '0', '--panorama'));
+  const home = join(dir, 'joined', '01-home.png'), settings = join(dir, 'joined', '02-settings.png');
+  for (const file of [home, settings]) assert.deepEqual(pngInfo(file), { w: 1320, h: 2868, colourType: 2 });
+  assert.deepEqual([pngPixel(home, 0, 1434), pngPixel(settings, 1319, 1434)], [[255, 255, 255], [255, 255, 255]]);
+  for (const pixel of [pngPixel(home, 1319, 1434), pngPixel(settings, 0, 1434)]) assert.notDeepEqual(pixel, [255, 255, 255]);
+  const refused = frame('refused', '--panorama');
+  assert.equal(refused.status, 2, refused.stderr);
+  assert.match(refused.stderr, /^frame: --panorama needs/);
 });
 
 test('a look link from the page applies its settings', { timeout: RENDER_TIMEOUT }, () => {

@@ -1,6 +1,6 @@
 // Compositing, size guard, PNG download and clipboard.
-import { drawShadow, drawCaption } from './stage.js';
-import { FORMATS, resolveGradient } from './views.js';
+import { drawShadow, drawCaption, captionLines } from './stage.js';
+import { FORMATS, PANORAMA, panoramaSlots, panoramaLayout, panoramaTouches, resolveGradient } from './views.js';
 import { capArea } from './screen.js';
 
 let ctxRef = null; // { stage, getState, toast, showSaveModal }
@@ -27,7 +27,7 @@ export function guardSize(w, h) {
   return { ...g, reduced: g.w !== w || g.h !== h };
 }
 
-function fillBackground(ctx, w, h, bg) {
+function fillBackground(ctx, w, h, bg, angle = null) {
   if (!bg || bg.type === 'transparent') return;
   if (bg.type === 'solid') {
     ctx.fillStyle = bg.color;
@@ -35,7 +35,7 @@ function fillBackground(ctx, w, h, bg) {
     return;
   }
   const g = resolveGradient(bg);
-  const th = (g.angle * Math.PI) / 180;
+  const th = ((angle === null ? g.angle : angle) * Math.PI) / 180;
   const L = Math.abs(w * Math.sin(th)) + Math.abs(h * Math.cos(th));
   const cx = w / 2, cy = h / 2;
   const dx = Math.sin(th) * L / 2, dy = -Math.cos(th) * L / 2;
@@ -51,6 +51,29 @@ function contextLost(stage) {
   try { return !!(stage.gl && stage.gl.isContextLost && stage.gl.isContextLost()); } catch (e) { return false; }
 }
 
+function paintDevice(ctx, w, h) {
+  const { stage } = ctxRef;
+  const shadow = stage.shadow;
+  const dropShadow = shadow.on && shadow.kind === 'drop' && shadow.layers && shadow.intensity > 0;
+  stage.renderExport(w, h, {
+    onShadowSource: dropShadow ? (src, sw, sh) => drawDropShadow(ctx, src, sw, sh, shadow) : null,
+    onTile: (src, x, y, cw, ch) => ctx.drawImage(src, 0, 0, cw, ch, x, y, cw, ch)
+  });
+  if (contextLost(stage)) throw new Error('context-lost');
+}
+
+function blankCanvas(w, h) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('canvas-2d-unavailable');
+  return { canvas, ctx };
+}
+
+function release(canvas) {
+  canvas.width = canvas.height = 0;
+}
+
 /**
  * The single source of truth for exported pixels. Rejects (never resolves with a blank canvas)
  * when the GPU context is lost or any step fails.
@@ -60,26 +83,71 @@ export async function renderComposite(w, h, { silent = false } = {}) {
   if (contextLost(stage)) throw new Error('context-lost');
   const g = guardSize(Math.round(w), Math.round(h));
   if (g.reduced && !silent) toast(`Export size reduced to ${g.w} × ${g.h} px to fit this device.`);
-  const shadow = stage.shadow;
-  const dropShadow = shadow.on && shadow.kind === 'drop' && shadow.layers && shadow.intensity > 0;
   const canvas = document.createElement('canvas');
   canvas.width = g.w; canvas.height = g.h;
   try {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('canvas-2d-unavailable');
     fillBackground(ctx, g.w, g.h, getState().background);
-    stage.renderExport(g.w, g.h, {
-      onShadowSource: dropShadow ? (src, sw, sh) => drawDropShadow(ctx, src, sw, sh, shadow) : null,
-      onTile: (src, x, y, cw, ch) => ctx.drawImage(src, 0, 0, cw, ch, x, y, cw, ch)
-    });
-    if (contextLost(stage)) throw new Error('context-lost');
+    paintDevice(ctx, g.w, g.h);
     const p = stage.targetParams();
     drawCaption(ctx, stage.captionLines(p.frameAspect, p.padding), stage.caption.color, 0, 0, g.w, g.h, p.padding);
   } catch (e) {
-    canvas.width = canvas.height = 0;
+    release(canvas);
     throw e;
   }
   return canvas;
+}
+
+export function renderLayer(w, h) {
+  const layer = blankCanvas(w, h);
+  try {
+    paintDevice(layer.ctx, w, h);
+  } catch (e) {
+    release(layer.canvas);
+    throw e;
+  }
+  return layer.canvas;
+}
+
+export function panoramaStrip(captions, w, h, only = null) {
+  const { stage, getState } = ctxRef;
+  const count = captions.length;
+  const slots = panoramaSlots(count);
+  const layout = panoramaLayout(count, w, h);
+  const touches = (k, f) => (only === null || f === only) && panoramaTouches(slots, k, f);
+  const frames = new Map();
+  const frameCtx = (f) => {
+    if (!frames.has(f)) {
+      const made = blankCanvas(w, h);
+      made.ctx.save();
+      made.ctx.translate(-f * w, 0);
+      fillBackground(made.ctx, count * w, h, getState().background, PANORAMA.angle);
+      made.ctx.restore();
+      frames.set(f, made);
+    }
+    return frames.get(f).ctx;
+  };
+  const dispose = () => {
+    for (const { canvas } of frames.values()) release(canvas);
+    frames.clear();
+  };
+  const add = async (k) => {
+    const layer = renderLayer(w, h);
+    for (let f = 0; f < count; f++) if (touches(k, f)) frameCtx(f).drawImage(layer, layout[k].x - f * w, layout[k].y);
+    release(layer);
+    const p = stage.targetParams();
+    const finished = [];
+    for (const f of Array.from(frames.keys()).sort((x, y) => x - y)) {
+      if (slots.some((_, j) => j > k && touches(j, f))) continue;
+      const { canvas, ctx } = frames.get(f);
+      frames.delete(f);
+      drawCaption(ctx, captionLines(captions[f].text, w / h, p.padding), captions[f].color, 0, 0, w, h, p.padding, p.captionSpace);
+      finished.push({ index: f, blob: await exportBlob(canvas) });
+    }
+    return finished;
+  };
+  return { add, dispose };
 }
 
 function drawDropShadow(ctx, src, sw, sh, shadow) {
@@ -271,7 +339,7 @@ function clipboardAvailable() {
  * Must be called synchronously inside the click handler: clipboard.write() is invoked before the
  * first await, with the render as a promise (Safari requires the promise form).
  */
-export function copyPNG(w, h) {
+export function copyPNG(w, h, render = null) {
   const { toast } = ctxRef;
   if (!clipboardAvailable()) {
     toast(COPY_UNAVAILABLE);
@@ -281,8 +349,7 @@ export function copyPNG(w, h) {
   // Start the render only after clipboard.write() has been called below (a long render must not
   // use up the click's user activation first), and give the busy state a chance to paint.
   const blobPromise = new Promise((r) => setTimeout(r, 30))
-    .then(() => renderComposite(w, h))
-    .then(canvasToBlob)
+    .then(() => (render ? render() : renderComposite(w, h).then(canvasToBlob)))
     .catch((e) => { renderError = e || new Error('render failed'); throw renderError; });
   let p;
   try {

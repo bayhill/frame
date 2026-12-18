@@ -58,9 +58,10 @@ let fbCanvas = null;
  * Draw soft shadow layers for the opaque parts of src onto ctx.
  * ctx must have the same aspect as src. Mctx is M (min frame side) in ctx pixels.
  * Layer fields: dy, blur, a plus optional dx (fraction of M, positive = right) and
- * scale (about the canvas centre, which is the frame centre in preview and export).
+ * scale (about the canvas centre moved by origin, which is the frame centre in export and the
+ * centre of the device's slot in the preview).
  */
-export function drawShadow(ctx, src, layers, intensity, Mctx) {
+export function drawShadow(ctx, src, layers, intensity, Mctx, origin = { x: 0, y: 0 }) {
   const W = ctx.canvas.width, H = ctx.canvas.height;
   if (!layers || !layers.length || intensity <= 0) return;
   const mode = detectShadowMode();
@@ -74,7 +75,7 @@ export function drawShadow(ctx, src, layers, intensity, Mctx) {
       ctx.shadowBlur = L.blur * Mctx;
       ctx.shadowOffsetX = OFF + (L.dx || 0) * Mctx;
       ctx.shadowOffsetY = L.dy * Mctx;
-      ctx.drawImage(src, -OFF + (W - dw) / 2, (H - dh) / 2, dw, dh);
+      ctx.drawImage(src, -OFF + (W - dw) / 2 - origin.x * (s - 1), (H - dh) / 2 - origin.y * (s - 1), dw, dh);
       ctx.restore();
     }
     return;
@@ -419,17 +420,21 @@ function buildStudio() {
 // Stage
 // ---------------------------------------------------------------------------
 export class Stage {
-  constructor({ stageEl, glCanvas, shadowCanvas, captionCanvas, bgEl, outlineEl, onFree, onOrbitEnd, onContextLost }) {
+  constructor({ stageEl, glCanvas, shadowCanvas, captionCanvas, underCanvas, overCanvas, bgEl, outlineEl, onFree, onOrbitEnd, onContextLost }) {
     this.stageEl = stageEl;
     this.glCanvas = glCanvas;
     this.shadowCanvas = shadowCanvas;
     this.captionCanvas = captionCanvas;
+    this.neighbourCanvases = [{ canvas: underCanvas, over: false }, { canvas: overCanvas, over: true }].filter((layer) => layer.canvas);
+    this.neighbours = [];
+    this._neighbourKey = '';
     this.bgEl = bgEl;
     this.outlineEl = outlineEl;
     this.onFree = onFree || (() => {});
     this.onOrbitEnd = onOrbitEnd || (() => {});
     this.onContextLost = onContextLost || (() => {});
     this.frameCount = 0;
+    this.slot = { x: 0, y: 0 };
     this._waiters = [];
     this._raf = 0;
     this.reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -778,6 +783,45 @@ export class Stage {
     return e;
   }
 
+  setSlot(x, y) {
+    if (x === this.slot.x && y === this.slot.y) return;
+    this.slot = { x, y };
+    this.invalidate();
+  }
+
+  setNeighbours(list) {
+    if (!list.length && !this.neighbours.length) return;
+    this.neighbours = list;
+    this._neighbourKey = '';
+    this.invalidate();
+  }
+
+  _drawNeighbours(fr, moving) {
+    const hide = moving || this.dragging;
+    const pr = this.renderer.getPixelRatio();
+    const W = this.neighbours.length ? Math.round(this.size.w * pr) : 1;
+    const H = this.neighbours.length ? Math.round(this.size.h * pr) : 1;
+    const key = [W, H, fr.x, fr.y, fr.w, fr.h].join('|');
+    const redraw = key !== this._neighbourKey;
+    this._neighbourKey = key;
+    for (const { canvas, over } of this.neighbourCanvases) {
+      canvas.style.opacity = hide ? '0' : '';
+      if (!redraw) continue;
+      if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, W, H);
+      for (const n of this.neighbours) {
+        if (n.over !== over) continue;
+        ctx.drawImage(n.canvas, Math.round((fr.x + n.x * fr.w) * pr), Math.round((fr.y + n.y * fr.h) * pr), Math.round(fr.w * pr), Math.round(fr.h * pr));
+      }
+    }
+  }
+
+  _slotOffset(fr) {
+    const pr = this.renderer.getPixelRatio();
+    return { x: Math.round(this.slot.x * fr.w * pr) / pr, y: Math.round(this.slot.y * fr.h * pr) / pr };
+  }
+
   setCaption({ text, color }) {
     if (text === this.caption.text && color === this.caption.color) return;
     this.caption = { text, color };
@@ -838,6 +882,7 @@ export class Stage {
     const inset = `inset(${fr.y.toFixed(2)}px ${(w - fr.x - fr.w).toFixed(2)}px ${(h - fr.y - fr.h).toFixed(2)}px ${fr.x.toFixed(2)}px)`;
     this.glCanvas.style.clipPath = inset;
     this.shadowCanvas.style.clipPath = inset;
+    for (const { canvas } of this.neighbourCanvases) canvas.style.clipPath = inset;
     for (const el of [this.bgEl, this.outlineEl]) {
       if (!el) continue;
       el.style.left = fr.x + 'px';
@@ -937,9 +982,13 @@ export class Stage {
     const fr = this.frameRect(p.frameAspect);
     this._updateFrameDom(fr);
     this._drawCaptionLayer(fr, p);
+    this._drawNeighbours(fr, moving);
     const { w, h } = this.size;
     const fovRender = (2 * Math.atan(Math.tan((p.fov * D2R) / 2) * (h / fr.h))) / D2R;
     this._placeCamera(p, fr.w, fr.h, w / h, fovRender);
+    const offset = this._slotOffset(fr);
+    if (offset.x || offset.y) this.camera.setViewOffset(w, h, -offset.x, -offset.y, w, h);
+    else this.camera.clearViewOffset();
     this.renderer.render(this.scene, this.camera);
 
     // Shadow layer, in the same task as render
@@ -950,8 +999,8 @@ export class Stage {
       const target = moving ? this._shadowSmall : this.shadowCanvas;
       const tctx = target === this.shadowCanvas ? sctx : target.getContext('2d');
       if (target !== this.shadowCanvas) tctx.clearRect(0, 0, target.width, target.height);
-      const Mctx = Math.min(fr.w, fr.h) * (target.width / w);
-      drawShadow(tctx, this.glCanvas, sh.layers, sh.intensity, Mctx);
+      const k = target.width / w;
+      drawShadow(tctx, this.glCanvas, sh.layers, sh.intensity, Math.min(fr.w, fr.h) * k, { x: offset.x * k, y: offset.y * k });
       if (target !== this.shadowCanvas) {
         sctx.imageSmoothingEnabled = true;
         sctx.drawImage(target, 0, 0, this.shadowCanvas.width, this.shadowCanvas.height);
@@ -1042,6 +1091,7 @@ export class Stage {
     const prevSize = r.getSize(new THREE.Vector2());
     this._checkLost();
     try {
+      this.camera.clearViewOffset();
       r.setPixelRatio(1);
       fn();
     } finally {

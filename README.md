@@ -13,6 +13,7 @@ Drop in a screenshot, pick a device and a view, export a high-resolution PNG of 
 - Export: 1x, 2x or 4x PNG, or copy to clipboard for PowerPoint and Keynote
 - Captions: a headline above the device, one per screenshot
 - Store sizes: single App Store sizes for iPhone and iPad, or a store set with the main App Store or Google Play (phone or tablet) sizes for the device in one ZIP, a folder per size, all as PNGs without an alpha channel
+- Panorama: two or more phone screenshots joined into one strip across the store frames, with devices that cross the seams and one gradient behind them all
 - Shareable looks: copy a link that carries every setting but your screenshot, so a team's mockups match
 - Sets: drop several screenshots, style them once and download them all as a ZIP
 - Clean status bar: 9:41, full signal and a full battery on phone screenshots
@@ -37,7 +38,7 @@ node bin/frame.mjs shots/*.png --device iphone --view floating --out mockups
 node bin/frame.mjs home.png settings.png --look 'https://bayhill.github.io/frame/#look=v1.…' --format store-set
 node bin/frame.mjs shots/*.png --captions captions.txt --background mist --format appstore-iphone
 ```
-Screenshots given together form one set and share one look. A look link copied from the page sets everything first; the other options override it. `--captions` takes one caption per line, in the order of the images. Without `--device` or a look, the device that fits the first screenshot is used. `--software` renders without a GPU. `node bin/frame.mjs --help` lists every option and value, and [docs/cli.md](docs/cli.md) is the full reference.
+Screenshots given together form one set and share one look. A look link copied from the page sets everything first; the other options override it. `--captions` takes one caption per line, in the order of the images. `--panorama` joins a set of phone screenshots into one strip across the store frames. Without `--device` or a look, the device that fits the first screenshot is used. `--software` renders without a GPU. `node bin/frame.mjs --help` lists every option and value, and [docs/cli.md](docs/cli.md) is the full reference.
 
 ## Browser support
 Needs import maps and WebGL2: Safari 16.4, Chrome 89 or Firefox 108 or later.
@@ -46,7 +47,7 @@ Needs import maps and WebGL2: Safari 16.4, Chrome 89 or Firefox 108 or later.
 ```
 npm run serve                  # in one terminal
 pip install playwright pillow && python3 -m playwright install chromium
-npm test                       # 23 acceptance checks
+npm test                       # 24 acceptance checks
 npm run test:cli               # the command line tool (needs Chrome)
 npm run shots                  # every device and view into test/out
 ```

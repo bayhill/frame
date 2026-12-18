@@ -103,6 +103,32 @@ export function resolveGradient(background) {
   return GRADIENTS.find((g) => g.id === background.gradientId) || GRADIENTS[0];
 }
 
+export const PANORAMA = { shift: 0.33, drift: 0.01, angle: 105 };
+
+export function panoramaSlots(count) {
+  const middle = (count - 1) / 2;
+  const steps = Array.from({ length: count }, (_, i) => Math.max(-1, Math.min(1, i - middle)));
+  const first = Math.min(...steps);
+  return steps.map((step) => ({ x: -step * PANORAMA.shift, y: (step - first) * PANORAMA.drift }));
+}
+
+export function panoramaGradientAt(count, aspect, frame) {
+  const angle = (PANORAMA.angle * Math.PI) / 180;
+  const width = count * aspect;
+  const length = Math.abs(width * Math.sin(angle)) + Math.abs(Math.cos(angle));
+  const x = (frame + 0.5) * aspect - width / 2;
+  return Math.max(0, Math.min(1, 0.5 + (x * Math.sin(angle) + 0.5 * Math.cos(angle)) / length));
+}
+
+export function panoramaTouches(slots, device, frame) {
+  const left = device + slots[device].x;
+  return left < frame + 1 && left + 1 > frame;
+}
+
+export function panoramaLayout(count, w, h) {
+  return panoramaSlots(count).map((slot, i) => ({ x: Math.round((i + slot.x) * w), y: Math.round(slot.y * h) }));
+}
+
 export function viewParams(viewSet, viewId) {
   const set = VIEWS[viewSet] || VIEWS.slab;
   return set[viewId] || null;

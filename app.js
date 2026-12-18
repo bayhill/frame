@@ -1,7 +1,7 @@
 // Bootstrap, state store, UI wiring and test hooks.
-import { Stage, CAPTION } from './stage.js';
+import { Stage, CAPTION, captionLines, captionSpaceFor } from './stage.js';
 import {
-  VIEW_ORDER, VIEW_LABELS, PRESET_IDS, SHADOWS, FORMATS, STORE_SIZES, GRADIENTS, SOLID_PRESETS, AUTO_LONG_EDGE, ORBIT_LIMITS, viewParams, resolveGradient
+  VIEW_ORDER, VIEW_LABELS, PRESET_IDS, SHADOWS, FORMATS, STORE_SIZES, GRADIENTS, SOLID_PRESETS, AUTO_LONG_EDGE, ORBIT_LIMITS, PANORAMA, panoramaSlots, panoramaTouches, panoramaGradientAt, viewParams, resolveGradient
 } from './views.js';
 import { composeScreenCanvas, findStatusBar, makeScreenTexture, decodeImage, thumbnail, logicalSize, screenAspect, notchStrip, touchOnly, ACCEPTED_TYPES } from './screen.js';
 import { makeDemoCanvas, demoKindFor } from './demo.js';
@@ -35,7 +35,7 @@ const DEVICE_ORDER = (devicesModule.DEVICE_ORDER || ['iphone', 'ipad', 'macbook'
 // ---------------------------------------------------------------------------
 const $ = (id) => document.getElementById(id);
 const el = {
-  stage: $('stage'), gl: $('gl'), shadow: $('shadow'), frameBg: $('frameBg'), outline: $('frameOutline'),
+  stage: $('stage'), gl: $('gl'), shadow: $('shadow'), under: $('under'), over: $('over'), frameBg: $('frameBg'), outline: $('frameOutline'),
   badge: $('sizeBadge'), hint: $('orbitHint'), loading: $('loading'),
   dropzone: $('dropzone'), fileInput: $('fileInput'), fileCard: $('fileCard'), fileThumb: $('fileThumb'),
   fileName: $('fileName'), fileSize: $('fileSize'), replaceBtn: $('replaceBtn'), removeBtn: $('removeBtn'),
@@ -48,7 +48,7 @@ const el = {
   bgSeg: $('bgSeg'), bgNote: $('bgNote'), solidRow: $('solidRow'), bgColor: $('bgColor'), solidSwatches: $('solidSwatches'),
   gradientRow: $('gradientRow'), gradFrom: $('gradFrom'), gradTo: $('gradTo'), gradients: $('gradients'),
   shadowOn: $('shadowOn'), shadowStrength: $('shadowStrength'), shadowOut: $('shadowOut'),
-  format: $('format'), padding: $('padding'), paddingOut: $('paddingOut'), caption: $('caption'), captionLayer: $('captionLayer'), captionToneRow: $('captionToneRow'), captionTone: $('captionTone'),
+  format: $('format'), panoramaRow: $('panoramaRow'), panorama: $('panorama'), panoramaNote: $('panoramaNote'), padding: $('padding'), paddingOut: $('paddingOut'), caption: $('caption'), captionLayer: $('captionLayer'), captionToneRow: $('captionToneRow'), captionTone: $('captionTone'),
   scaleSeg: $('scaleSeg'), sizeLine: $('sizeLine'), downloadBtn: $('downloadBtn'), copyBtn: $('copyBtn'),
   dropOverlay: $('dropOverlay'), toast: $('toast'), progress: $('progress'),
   saveModal: $('saveModal'), saveImg: $('saveImg'), saveClose: $('saveClose'), saveLink: $('saveLink'),
@@ -118,7 +118,7 @@ const defaults = () => ({
   deviceId: 'iphone', colorId: DEVICES.iphone.defaultColor, style: 'real', clayColor: DEFAULT_CLAY, viewId: 'tilt-left', orientation: 'portrait',
   fit: 'fill', glare: false, cleanBar: false,
   background: { type: 'transparent', color: '#F4F3F0', gradientId: 'mist', from: GRADIENTS[0].a, to: GRADIENTS[0].b },
-  shadow: { on: true, intensity: 1 }, format: 'auto', scale: 2, padding: 0.10, urlText: 'yourproduct.com',
+  shadow: { on: true, intensity: 1 }, format: 'auto', panorama: false, scale: 2, padding: 0.10, urlText: 'yourproduct.com',
   caption: '', captionTone: 'auto', image: null
 });
 
@@ -156,6 +156,7 @@ function validPatch(p, deviceId) {
     if (Object.keys(sh).length) out.shadow = sh;
   }
   if (FORMATS.some((f) => f.id === p.format)) out.format = p.format;
+  if (typeof p.panorama === 'boolean') out.panorama = p.panorama;
   if ([1, 2, 4].includes(p.scale)) out.scale = p.scale;
   if (Number.isFinite(p.padding)) out.padding = clamp(p.padding, 0.04, 0.25);
   if (typeof p.urlText === 'string') out.urlText = p.urlText.slice(0, 40);
@@ -214,10 +215,11 @@ let glLost = false;
 let stage;
 try {
   stage = new Stage({
-    stageEl: el.stage, glCanvas: el.gl, shadowCanvas: el.shadow, captionCanvas: el.captionLayer, bgEl: el.frameBg, outlineEl: el.outline,
+    stageEl: el.stage, glCanvas: el.gl, shadowCanvas: el.shadow, captionCanvas: el.captionLayer, underCanvas: el.under, overCanvas: el.over, bgEl: el.frameBg, outlineEl: el.outline,
     onFree: () => {
       if (state.viewId !== 'free') { state.viewId = 'free'; syncViewUI(); persist(); }
       el.hint.classList.add('gone');
+      dropNeighbours();
     },
     onOrbitEnd: () => retarget({ animate: true, keepOrbit: true }),
     onContextLost: () => {
@@ -292,6 +294,7 @@ el.saveModal.addEventListener('keydown', (e) => {
 
 let device = null;
 let screenTex = null;
+let shownTex = null;
 // One demo canvas at a time (current device kind and size); released when a screenshot is loaded.
 let demoEntry = null; // { key, canvas }
 
@@ -322,9 +325,42 @@ function demoSource(m, orientation) {
 }
 
 /** The status bar can be cleaned: a portrait phone showing a full screenshot whose bar was found. */
-function canCleanBar() {
-  return !!(state.image && state.image.statusBar) && meta().kind === 'phone' && effOrientation() === 'portrait'
-    && Math.abs(state.image.width / state.image.height / screenAspect(meta(), 'portrait') - 1) <= 0.03;
+function canCleanBar(shot = state.image) {
+  return !!(shot && shot.statusBar) && meta().kind === 'phone' && effOrientation() === 'portrait'
+    && Math.abs(shot.width / shot.height / screenAspect(meta(), 'portrait') - 1) <= 0.03;
+}
+
+function screenCanvasFor(shot, source) {
+  return composeScreenCanvas({
+    source, device: meta(), orientation: effOrientation(), fit: state.fit, maxTextureSize: stage.renderer.capabilities.maxTextureSize,
+    statusBar: state.cleanBar && canCleanBar(shot) ? shot.statusBar : null
+  });
+}
+
+async function withShotScreen(shot, fn) {
+  if (shot === state.image) return fn();
+  const bitmap = await decodeImage(shot.blob);
+  const shown = device;
+  const outer = shownTex === screenTex ? null : shownTex;
+  let tex = null;
+  try {
+    tex = makeScreenTexture(screenCanvasFor(shot, bitmap).canvas, stage.renderer);
+    shown.setScreenTexture(tex);
+    shownTex = tex;
+    return await fn();
+  } finally {
+    if (bitmap.close) bitmap.close();
+    if (tex) {
+      if (shown === device) {
+        shownTex = outer || screenTex;
+        shown.setScreenTexture(shownTex);
+        stage.invalidate();
+      }
+      const canvas = tex.image;
+      tex.dispose();
+      canvas.width = canvas.height = 0;
+    }
+  }
 }
 
 function recomposeScreen() {
@@ -333,12 +369,10 @@ function recomposeScreen() {
   const orientation = effOrientation();
   if (state.image) releaseDemo();
   const source = state.image ? state.image.bitmap : demoSource(m, orientation);
-  const res = composeScreenCanvas({
-    source, device: m, orientation, fit: state.fit, maxTextureSize: stage.renderer.capabilities.maxTextureSize,
-    statusBar: state.cleanBar && canCleanBar() ? state.image.statusBar : null
-  });
+  const res = screenCanvasFor(state.image, source);
   const tex = makeScreenTexture(res.canvas, stage.renderer);
   device.setScreenTexture(tex);
+  shownTex = tex;
   if (screenTex) {
     const old = screenTex.image;
     screenTex.dispose();
@@ -351,14 +385,18 @@ function recomposeScreen() {
   syncNotice();
 }
 
+function naturalOrientation(m, shot) {
+  const ia = shot.width / shot.height;
+  const dp = Math.abs(Math.log(ia / screenAspect(m, 'portrait')));
+  const dl = Math.abs(Math.log(ia / screenAspect(m, 'landscape')));
+  if (Math.abs(dp - dl) < 1e-3) return null;
+  return dl < dp ? 'landscape' : 'portrait';
+}
+
 function autoOrientation(m) {
   if (!m.supportsLandscape) return state.orientation;
   if (!state.image) return m.defaultOrientation;
-  const ia = state.image.width / state.image.height;
-  const dp = Math.abs(Math.log(ia / screenAspect(m, 'portrait')));
-  const dl = Math.abs(Math.log(ia / screenAspect(m, 'landscape')));
-  if (Math.abs(dp - dl) < 1e-3) return state.orientation;
-  return dl < dp ? 'landscape' : 'portrait';
+  return naturalOrientation(m, state.image) || state.orientation;
 }
 
 // ---------------------------------------------------------------------------
@@ -402,8 +440,90 @@ function frameTarget(t) {
   const fmt = formatOf(state.format);
   const size = canvasSize(fmt);
   t.frameAspect = fmt.id === 'auto' ? stage.computeAutoAspect(t) : size.w / size.h;
-  t.captionSpace = stage.captionSpace(t.frameAspect, t.padding);
+  t.captionSpace = panoramaActive()
+    ? Math.max(...shots.map((s) => captionSpaceFor(captionLines(s.caption, t.frameAspect, t.padding))))
+    : stage.captionSpace(t.frameAspect, t.padding);
   return t;
+}
+
+const panoramaFits = () => !!formatOf(state.format).opaque && meta().kind === 'phone';
+const panoramaReady = () => shots.length > 1 && effOrientation() === 'portrait' && shots.every((s) => (s.orientation || naturalOrientation(meta(), s)) !== 'landscape');
+const panoramaActive = () => state.panorama && panoramaFits() && panoramaReady();
+
+function syncSlot() {
+  const slot = panoramaActive() ? panoramaSlots(shots.length)[shots.indexOf(state.image)] : null;
+  stage.setSlot(slot ? slot.x : 0, slot ? slot.y : 0);
+  syncNeighbours();
+}
+
+const NEIGHBOUR_DELAY_MS = 250;
+const sprites = new Map();
+let neighbourToken = 0, neighbourTimer = 0;
+let renderingSet = false;
+
+function neighbourPlan() {
+  if (!panoramaActive()) return [];
+  const index = shots.indexOf(state.image);
+  const slots = panoramaSlots(shots.length);
+  return shots.map((shot, k) => ({ shot, x: k - index + slots[k].x, y: slots[k].y, over: k > index }))
+    .filter((n, k) => k !== index && panoramaTouches(slots, k, index));
+}
+
+function spriteSize() {
+  const fr = stage.frameRect(stage.targetParams().frameAspect);
+  const pr = stage.renderer.getPixelRatio();
+  return { w: Math.max(1, Math.round(fr.w * pr)), h: Math.max(1, Math.round(fr.h * pr)) };
+}
+
+function spriteSignature({ w, h }) {
+  const look = LOOK_KEYS.filter((k) => k !== 'background' && k !== 'captionTone').map((k) => state[k]);
+  return JSON.stringify([look, stage.targetParams(), w, h]);
+}
+
+function showNeighbours(plan, signature) {
+  stage.setNeighbours(plan.filter((n) => sprites.has(n.shot) && sprites.get(n.shot).signature === signature)
+    .map((n) => ({ ...n, canvas: sprites.get(n.shot).canvas })));
+}
+
+function dropNeighbours() {
+  neighbourToken++;
+  clearTimeout(neighbourTimer);
+  stage.setNeighbours([]);
+  for (const { canvas } of sprites.values()) canvas.width = canvas.height = 0;
+  sprites.clear();
+}
+
+function syncNeighbours() {
+  const plan = neighbourPlan();
+  if (!plan.length) { dropNeighbours(); return; }
+  const token = ++neighbourToken;
+  clearTimeout(neighbourTimer);
+  const size = spriteSize();
+  const signature = spriteSignature(size);
+  showNeighbours(plan, signature);
+  for (const [shot, sprite] of sprites) {
+    if (sprite.signature === signature && plan.some((n) => n.shot === shot)) continue;
+    sprite.canvas.width = sprite.canvas.height = 0;
+    sprites.delete(shot);
+  }
+  const missing = plan.filter((n) => !sprites.has(n.shot));
+  if (!missing.length) return;
+  const render = async () => {
+    if (token !== neighbourToken) return;
+    if (busy || editing || renderingSet || glLost || stage.tween || stage.dragging) { neighbourTimer = setTimeout(render, NEIGHBOUR_DELAY_MS); return; }
+    try {
+      for (const { shot } of missing) {
+        const canvas = await withShotScreen(shot, () => (token === neighbourToken && !renderingSet ? exporter.renderLayer(size.w, size.h) : null));
+        if (!canvas) return;
+        if (token !== neighbourToken) { canvas.width = canvas.height = 0; return; }
+        sprites.set(shot, { signature, canvas });
+      }
+      showNeighbours(plan, signature);
+    } catch (e) {
+      console.error('Panorama preview failed:', e);
+    }
+  };
+  neighbourTimer = setTimeout(render, NEIGHBOUR_DELAY_MS);
 }
 
 const captionText = () => (state.image ? state.image.caption || '' : state.caption);
@@ -417,21 +537,26 @@ function luminance(hex) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function meanHex(a, b) {
-  return '#' + [1, 3, 5].map((i) => Math.round((parseInt(a.slice(i, i + 2), 16) + parseInt(b.slice(i, i + 2), 16)) / 2).toString(16).padStart(2, '0')).join('');
+function mixHex(a, b, t) {
+  return '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
 }
 
-function captionColour(bg, tone) {
+function captionColour(bg, tone, stripAt = 0.5) {
   if (tone === 'dark') return CAPTION_DARK;
   if (tone === 'light') return '#FFFFFF';
   if (bg.type === 'transparent') return CAPTION_DARK;
   const g = resolveGradient(bg);
-  const L = luminance(bg.type === 'solid' ? bg.color : meanHex(g.a, g.b));
+  const L = luminance(bg.type === 'solid' ? bg.color : mixHex(g.a, g.b, stripAt));
   return (L + 0.05) / (luminance(CAPTION_DARK) + 0.05) >= 1.05 / (L + 0.05) ? CAPTION_DARK : '#FFFFFF';
 }
 
+function frameCaptionColour(index, aspect) {
+  return captionColour(state.background, state.captionTone, panoramaActive() ? panoramaGradientAt(shots.length, aspect, index) : 0.5);
+}
+
 function syncCaption() {
-  stage.setCaption({ text: captionText(), color: captionColour(state.background, state.captionTone) });
+  const strip = panoramaActive() ? canvasSize(formatOf(state.format)) : null;
+  stage.setCaption({ text: captionText(), color: frameCaptionColour(shots.indexOf(state.image), strip ? strip.w / strip.h : 1) });
   el.captionToneRow.hidden = !captionText().trim();
 }
 
@@ -453,6 +578,7 @@ function retarget({ animate = true, keepOrbit = false, tweenKeys } = {}) {
   const opts = { animate, free: state.viewId === 'free', keepOrbit: keepOrbit && state.viewId === 'free' };
   if (tweenKeys) opts.tweenKeys = tweenKeys;
   stage.setTarget(t, opts);
+  syncSlot();
   syncSize();
 }
 
@@ -534,9 +660,12 @@ async function setState(patch, { animate = true } = {}) {
     }
     const reTex = 'image' in patch || state.fit !== prev.fit || state.cleanBar !== prev.cleanBar || effOrientationOf(prev) !== effOrientation();
     if (reTex && !rebuild) recomposeScreen();
-    const needsRetarget = ['viewId', 'orientation', 'padding', 'format', 'image', 'shadow'].some((k) => k in patch) || reTex;
+    const needsRetarget = ['viewId', 'orientation', 'padding', 'format', 'panorama', 'image', 'shadow'].some((k) => k in patch) || reTex;
     if (needsRetarget) retarget({ animate });
-    else stage.invalidate();
+    else {
+      stage.invalidate();
+      syncNeighbours();
+    }
   }
   syncUI();
   persist();
@@ -816,7 +945,7 @@ window.addEventListener('paste', (e) => {
   addFiles([f], incomingMode(1));
 });
 
-const LOOK_KEYS = ['deviceId', 'colorId', 'style', 'clayColor', 'viewId', 'orientation', 'fit', 'glare', 'cleanBar', 'background', 'shadow', 'format', 'scale', 'padding', 'urlText', 'captionTone'];
+const LOOK_KEYS = ['deviceId', 'colorId', 'style', 'clayColor', 'viewId', 'orientation', 'fit', 'glare', 'cleanBar', 'background', 'shadow', 'format', 'panorama', 'scale', 'padding', 'urlText', 'captionTone'];
 const LOOK_CODE = /(?:^|#look=)v1\.([\w-]+)$/;
 const round2 = (v) => Math.round(v * 100) / 100;
 
@@ -1019,6 +1148,7 @@ function wireControls() {
   }
   el.glare.addEventListener('change', () => setState({ glare: el.glare.checked }));
   el.cleanBar.addEventListener('change', () => setState({ cleanBar: el.cleanBar.checked }));
+  el.panorama.addEventListener('change', () => setState({ panorama: el.panorama.checked }));
   el.shadowOn.addEventListener('change', () => setState({ shadow: { on: el.shadowOn.checked } }));
   el.shadowStrength.addEventListener('input', () => {
     setFill(el.shadowStrength);
@@ -1091,6 +1221,7 @@ function nudgeOrbit() {
   const t = computeTarget();
   t.az += t.az > lim - 20 ? -20 : 20;
   stage.setTarget(frameTarget(t), { animate: true, free: true });
+  syncNeighbours();
   el.hint.classList.add('gone');
   syncUI();
   persist();
@@ -1107,7 +1238,7 @@ function syncExportButtons() {
   el.scaleSeg.querySelectorAll('button').forEach((b) => { b.disabled = busy || fixed; });
 }
 const isStoreSet = () => state.format === STORE_SET;
-const buttonLabel = (btn) => (btn === el.downloadBtn ? (isStoreSet() ? 'Download store set' : 'Download PNG') : btn === el.copyBtn ? 'Copy image' : `Download all ${shots.length} as ZIP`);
+const buttonLabel = (btn) => (btn === el.downloadBtn ? (isStoreSet() ? 'Download store set' : panoramaActive() ? 'Download panorama' : 'Download PNG') : btn === el.copyBtn ? 'Copy image' : `Download all ${shots.length} as ZIP`);
 function setBusy(btn, on) {
   if (on) exportFocus = document.activeElement;
   busy = on;
@@ -1118,7 +1249,7 @@ function setBusy(btn, on) {
 }
 
 async function doDownload() {
-  if (isStoreSet()) return downloadSet(el.downloadBtn);
+  if (isStoreSet() || panoramaActive()) return downloadSet(el.downloadBtn);
   if (busy || glLost) return;
   setBusy(el.downloadBtn, true);
   await new Promise((r) => setTimeout(r, 30)); // let the button state paint
@@ -1133,7 +1264,21 @@ async function doDownload() {
   }
 }
 
-async function renderShots({ onStart = () => {}, onFile }) {
+function shotFileName(list, i, size) {
+  const name = exporter.setFileName(i, list.length, list[i] ? list[i].name : 'screen');
+  return size ? `${size.folder}/${name}` : name;
+}
+
+async function renderShots(options) {
+  renderingSet = true;
+  try {
+    return await (panoramaActive() ? renderPanorama(options) : renderEach(options));
+  } finally {
+    renderingSet = false;
+  }
+}
+
+async function renderEach({ onStart = () => {}, onFile }) {
   const store = isStoreSet();
   const { image: active, orientation } = state;
   const list = shots.length ? shots.slice() : [null];
@@ -1142,7 +1287,6 @@ async function renderShots({ onStart = () => {}, onFile }) {
   try {
     for (let i = 0; i < list.length; i++) {
       if (list[i] !== state.image) await activate(list[i], { animate: false });
-      const name = exporter.setFileName(i, list.length, list[i] ? list[i].name : 'screen');
       const sizes = store ? storeSizes() : [null];
       for (let j = 0; j < sizes.length; j++) {
         onStart(++done, total);
@@ -1152,7 +1296,7 @@ async function renderShots({ onStart = () => {}, onFile }) {
         const { w, h } = outputSize();
         const g = exporter.guardSize(w, h);
         if (g.reduced) reduced = g;
-        await onFile(store ? `${sizes[j].folder}/${name}` : name, await exporter.renderPNG(w, h));
+        await onFile(shotFileName(list, i, sizes[j]), await exporter.renderPNG(w, h));
       }
     }
   } finally {
@@ -1161,6 +1305,46 @@ async function renderShots({ onStart = () => {}, onFile }) {
     else if (store) retarget({ animate: false });
   }
   return reduced;
+}
+
+async function renderPanorama({ frame = null, onStart = () => {}, onFile }) {
+  const store = isStoreSet();
+  const list = shots.slice();
+  const sizes = store && frame === null ? storeSizes() : [null];
+  const slots = panoramaSlots(list.length);
+  const needed = list.map((_, k) => list.some((_, f) => (frame === null || f === frame) && panoramaTouches(slots, k, f)));
+  const total = needed.filter(Boolean).length * sizes.length;
+  const strips = [];
+  let done = 0, reduced = null;
+  try {
+    for (let k = 0; k < list.length; k++) {
+      if (!needed[k]) continue;
+      await withShotScreen(list[k], async () => {
+        for (let j = 0; j < sizes.length; j++) {
+          onStart(++done, total);
+          storeIndex = j;
+          if (sizes[j]) retarget({ animate: false });
+          await stage.nextFrame();
+          const { w, h } = outputSize();
+          const g = exporter.guardSize(w, h);
+          if (g.reduced) reduced = g;
+          if (!strips[j]) strips[j] = exporter.panoramaStrip(list.map((s, f) => ({ text: s.caption, color: frameCaptionColour(f, g.w / g.h) })), g.w, g.h, frame);
+          for (const { index, blob } of await strips[j].add(k)) await onFile(shotFileName(list, index, sizes[j]), blob);
+        }
+      });
+    }
+  } finally {
+    strips.forEach((strip) => strip.dispose());
+    storeIndex = 0;
+    if (sizes[0]) retarget({ animate: false });
+  }
+  return reduced;
+}
+
+async function panoramaFrameBlob() {
+  let frameBlob = null;
+  await renderShots({ frame: shots.indexOf(state.image), onFile: (name, blob) => { frameBlob = blob; } });
+  return frameBlob;
 }
 
 async function downloadSet(btn) {
@@ -1192,8 +1376,13 @@ async function downloadSet(btn) {
 function doCopy() {
   if (busy || glLost) return;
   const { w, h } = outputSize();
+  const strip = panoramaActive();
   setBusy(el.copyBtn, true);
-  exporter.copyPNG(w, h).finally(() => setBusy(el.copyBtn, false));
+  el.settings.inert = el.stage.inert = strip;
+  exporter.copyPNG(w, h, strip ? panoramaFrameBlob : null).finally(() => {
+    el.settings.inert = el.stage.inert = false;
+    setBusy(el.copyBtn, false);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1250,9 +1439,12 @@ function syncBackground() {
   const fb = el.frameBg;
   const gradient = resolveGradient(bg);
   fb.classList.toggle('checker', bg.type === 'transparent');
+  const strip = panoramaActive();
   if (bg.type === 'solid') fb.style.background = bg.color;
-  else if (bg.type === 'gradient') fb.style.background = cssGradient(gradient);
+  else if (bg.type === 'gradient') fb.style.background = cssGradient(strip ? { ...gradient, angle: PANORAMA.angle } : gradient);
   else fb.style.background = '';
+  fb.style.backgroundSize = strip ? `${shots.length * 100}% 100%` : '';
+  fb.style.backgroundPosition = strip ? `${(shots.indexOf(state.image) / (shots.length - 1)) * 100}% 0` : '';
   pressed(el.bgSeg, 'bg', bg.type);
   const opaque = !!formatOf(state.format).opaque;
   el.bgSeg.querySelector('[data-bg=transparent]').disabled = opaque;
@@ -1270,7 +1462,7 @@ function syncShots() {
   const many = shots.length > 1;
   el.addBtn.hidden = !shots.length || shots.length >= MAX_SHOTS;
   el.clearBtn.hidden = el.shots.hidden = !many;
-  el.downloadAllBtn.hidden = !many || isStoreSet();
+  el.downloadAllBtn.hidden = !many || isStoreSet() || panoramaActive();
   if (!busy) for (const b of [el.downloadBtn, el.downloadAllBtn]) b.querySelector('.lbl').textContent = buttonLabel(b);
   const have = Array.from(el.shots.children);
   if (!many) { el.shots.textContent = ''; return; }
@@ -1333,6 +1525,11 @@ function syncUI() {
   setFill(el.shadowStrength);
   el.format.value = state.format;
   el.format.querySelector(`[value="${STORE_SET}"]`).disabled = !STORE_SIZES[state.deviceId];
+  el.panoramaRow.hidden = !panoramaFits();
+  el.panorama.checked = state.panorama;
+  el.panoramaNote.textContent = panoramaReady() ? 'Devices drift across the frames so the set reads as one strip.'
+    : shots.length > 1 ? 'Joins portrait screenshots into one strip. Switch every screenshot to Portrait to see it.'
+      : `Joins two or more portrait screenshots into one strip. Add ${shots.length ? 'one more' : 'screenshots'} to see it.`;
   const minPad = Math.round(presetParams().pad * 100);
   const pad = Math.max(Math.round(state.padding * 100), minPad);
   el.padding.min = minPad;
@@ -1387,6 +1584,7 @@ syncCaption();
 buildCurrentDevice();
 retarget({ animate: false });
 syncUI();
+new ResizeObserver(() => syncNeighbours()).observe(el.stage);
 
 window.__frameBooted = true;
 el.stageError.hidden = true;
@@ -1453,6 +1651,7 @@ window.__mockup = {
   },
   async setGlare(on) { await apply({ glare: !!on }); },
   async setCleanBar(on) { await apply({ cleanBar: !!on }); },
+  async setPanorama(on) { await apply({ panorama: !!on }); },
   async setShadow(on, intensity = 1) { await apply({ shadow: { on: !!on, intensity: clamp(+intensity, 0, 1.5) } }); },
   async setPadding(p) { await apply({ padding: clamp(+p, 0.04, 0.25) }); },
   async setCaption(text) {
@@ -1524,6 +1723,7 @@ window.__mockup = {
     copy.caption = captionText();
     copy.mismatch = mismatch;
     copy.canCleanBar = canCleanBar();
+    copy.panoramaActive = panoramaActive();
     copy.shots = shots.map((s) => s.name);
     copy.openBitmaps = shots.filter((s) => s.bitmap).length;
     copy.params = stage.targetParams();

@@ -51,6 +51,7 @@ const OPTIONS = {
   format: { type: 'string' },
   scale: { type: 'string' },
   padding: { type: 'string' },
+  panorama: { type: 'boolean' },
   glare: { type: 'boolean' },
   'clean-status-bar': { type: 'boolean' },
   caption: { type: 'string' },
@@ -92,6 +93,8 @@ ${colours}
                              ${STORE_SET} writes every store size, a folder per size (${storeDevices})
   --scale <n>                ${list(SCALES)}, for the formats without a fixed size
   --padding <percent>        4 to 25
+  --panorama                 Join two or more portrait phone screenshots into one strip across
+                             the frames, for the formats without alpha
   --glare                    Screen glare
   --clean-status-bar         9:41, full signal and a full battery on phone screenshots
   --caption <text>           The same caption above every image
@@ -174,6 +177,7 @@ function settings(values) {
   if (values.padding !== undefined) s.padding = number('padding', values.padding, 4, 25) / 100;
   s.glare = values.glare;
   s.cleanBar = values['clean-status-bar'];
+  s.panorama = values.panorama;
   if (values.caption !== undefined && values.captions !== undefined) throw new UsageError('Use --caption or --captions, not both.');
   return s;
 }
@@ -303,7 +307,14 @@ async function applySettings(page, s) {
   }
   if (s.padding !== undefined) await call('setPadding', s.padding);
   const lookOrientation = s.look && device.supportsLandscape && ORIENTATIONS.includes(s.look.orientation) ? s.look.orientation : undefined;
-  return s.orientation || lookOrientation;
+  const orientation = s.orientation || lookOrientation;
+  if (s.panorama) {
+    await call('setPanorama', true);
+    if (orientation === 'landscape' || !(await state()).panoramaActive) {
+      throw new UsageError('--panorama needs two or more portrait screenshots, a phone and a format without alpha (appstore-iphone, appstore-ipad or store-set).');
+    }
+  }
+  return orientation;
 }
 
 async function render(page, out, options) {

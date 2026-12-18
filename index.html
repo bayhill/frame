@@ -257,7 +257,7 @@ input[type=range]:disabled { opacity: 0.45; }
 #gl { cursor: grab; touch-action: none; }
 #gl:active { cursor: grabbing; }
 #gl:focus-visible { outline: none; }
-#captionLayer { pointer-events: none; }
+#captionLayer, #under, #over { pointer-events: none; }
 .stage:has(#gl:focus-visible)::after { content: ""; position: absolute; inset: 2px; border: 2px solid var(--accent); pointer-events: none; }
 .stage.dip canvas { opacity: 0; }
 .frame-bg { position: absolute; pointer-events: none; }
@@ -478,6 +478,7 @@ input[type=range]:disabled { opacity: 0.45; }
             <label for="format" class="sub">Canvas</label>
             <select class="select" id="format"></select>
           </div>
+          <label class="check" id="panoramaRow" hidden><input type="checkbox" id="panorama"><span><b>Panorama</b><small id="panoramaNote"></small></span></label>
           <div class="range-row">
             <label for="padding" class="sub">Padding</label>
             <input type="range" id="padding" min="4" max="25" step="1" value="10">
@@ -517,8 +518,10 @@ input[type=range]:disabled { opacity: 0.45; }
 
   <main class="stage" id="stage" aria-label="Preview">
     <div class="frame-bg checker" id="frameBg"></div>
+    <canvas id="under" aria-hidden="true"></canvas>
     <canvas id="shadow" aria-hidden="true"></canvas>
     <canvas id="gl" tabindex="0" role="application" aria-label="Device preview. Drag or use the arrow keys to orbit, with Shift for larger steps. Double-click to reset."></canvas>
+    <canvas id="over" aria-hidden="true"></canvas>
     <canvas id="captionLayer" aria-hidden="true"></canvas>
     <div class="frame-outline" id="frameOutline"></div>
     <div class="overlay-badge" id="sizeBadge"></div>
