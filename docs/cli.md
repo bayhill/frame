@@ -188,6 +188,8 @@ Most arguments are checked before Chrome starts. Four are checked after the scre
 
 ## Examples
 
+`frame` only exists after `npm link`. Without it, write `node bin/frame.mjs` in its place, from the repository folder.
+
 Each of these was run as written; the comments show what it wrote.
 
 ```
@@ -216,4 +218,23 @@ frame home.png --look 'https://bayhill.github.io/frame/#look=v1.…' --device ip
 frame shots/*.png --style clay --clay-colour 2F5D7C --software
 # mockups/01-a.png  1735x3200       clay devices in a custom colour, rendered without a GPU
 # mockups/02-b.png  1735x3200
+```
+
+### Camera angles
+
+`--view` picks one of six camera angles. The same screenshot on the default iPhone, with the size each run wrote:
+
+```
+frame home.png --view front          # mockups/01-home.png  1707x3200    straight on
+frame home.png --view angled-left    # mockups/01-home.png  1735x3200    turned to show the left edge (the default)
+frame home.png --view angled-right   # mockups/01-home.png  1735x3200    turned to show the right edge
+frame home.png --view isometric      # mockups/01-home.png  3200x2196    lying flat, seen from a corner above
+frame home.png --view floating       # mockups/01-home.png  2031x3200    turned and tilted, with a deeper shadow
+frame home.png --view flat-lay       # mockups/01-home.png  2618x3200    lying flat, seen from above at an angle
+```
+
+The MacBook has its own version of each view, with the lid open. A whole folder on a black iPhone from the front, on a transparent background:
+
+```
+frame shots/*.png --device iphone --colour black --view front --background transparent
 ```
