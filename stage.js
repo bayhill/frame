@@ -170,6 +170,26 @@ function withEllipsis(line, max) {
   return chars.join('').trimEnd() + ELLIPSIS;
 }
 
+function balancedLines(words, count) {
+  const join = (a, b) => words.slice(a, b).join(' ');
+  let best = null;
+  const search = (start, left, lines, widest) => {
+    if (best && widest >= best.widest) return;
+    if (left === 1) {
+      const last = join(start, words.length);
+      const w = Math.max(widest, captionWidth(last));
+      if (!best || w < best.widest) best = { widest: w, lines: [...lines, last] };
+      return;
+    }
+    for (let end = start + 1; end <= words.length - left + 1; end++) {
+      const line = join(start, end);
+      search(end, left - 1, [...lines, line], Math.max(widest, captionWidth(line)));
+    }
+  };
+  search(0, count, [], 0);
+  return best.lines;
+}
+
 export function captionLines(text, aspect, padding) {
   const words = String(text || '').trim().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
@@ -177,17 +197,19 @@ export function captionLines(text, aspect, padding) {
   const max = ((aspect - 2 * padding * M) / (CAPTION.size * M)) * CAPTION_MEASURE_PX;
   const lines = [];
   let line = '';
+  let split = false;
   for (const word of words) {
     const joined = line ? `${line} ${word}` : word;
     if (captionWidth(joined) <= max) { line = joined; continue; }
     if (line) lines.push(line);
     const parts = splitWord(word, max);
+    split = split || parts.length > 1;
     line = parts.pop();
     lines.push(...parts);
     if (lines.length > CAPTION.maxLines) break;
   }
   lines.push(line);
-  if (lines.length <= CAPTION.maxLines) return lines;
+  if (lines.length <= CAPTION.maxLines) return lines.length > 1 && !split ? balancedLines(words, lines.length) : lines;
   const kept = lines.slice(0, CAPTION.maxLines);
   kept[CAPTION.maxLines - 1] = withEllipsis(kept[CAPTION.maxLines - 1], max);
   return kept;
@@ -197,11 +219,16 @@ export function captionSpaceFor(lines) {
   return lines.length ? (lines.length * CAPTION.lineHeight + CAPTION.gap) * CAPTION.size : 0;
 }
 
-export function drawCaption(ctx, lines, color, x, y, fw, fh, padding) {
+export function drawCaption(ctx, lines, color, x, y, fw, fh, padding, space = captionSpaceFor(lines)) {
   if (!lines.length) return;
   const M = Math.min(fw, fh);
   const size = CAPTION.size * M;
   ctx.save();
+  if (space < captionSpaceFor(lines)) {
+    ctx.beginPath();
+    ctx.rect(x, y, fw, Math.max(0, (padding + space - CAPTION.gap * CAPTION.size) * M));
+    ctx.clip();
+  }
   ctx.translate(x + fw / 2, y + padding * M);
   ctx.scale(size / CAPTION_MEASURE_PX, size / CAPTION_MEASURE_PX);
   ctx.font = captionFont(CAPTION_MEASURE_PX);
@@ -941,7 +968,7 @@ export class Stage {
 
   _drawCaptionLayer(fr, p) {
     const c = this.captionCanvas;
-    const key = [c.width, c.height, fr.x, fr.y, fr.w, fr.h, p.frameAspect, p.padding, this.caption.text, this.caption.color].join('|');
+    const key = [c.width, c.height, fr.x, fr.y, fr.w, fr.h, p.frameAspect, p.padding, p.captionSpace, this.caption.text, this.caption.color].join('|');
     if (key === this._captionKey) return;
     this._captionKey = key;
     const ctx = this._captionCtx;
@@ -949,7 +976,7 @@ export class Stage {
     ctx.clearRect(0, 0, c.width, c.height);
     const k = c.width / this.size.w;
     ctx.setTransform(k, 0, 0, k, 0, 0);
-    drawCaption(ctx, this.captionLines(p.frameAspect, p.padding), this.caption.color, fr.x, fr.y, fr.w, fr.h, p.padding);
+    drawCaption(ctx, this.captionLines(p.frameAspect, p.padding), this.caption.color, fr.x, fr.y, fr.w, fr.h, p.padding, p.captionSpace);
   }
 
   // ---- export --------------------------------------------------------------

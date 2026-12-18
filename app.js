@@ -49,7 +49,7 @@ const el = {
   bgSeg: $('bgSeg'), bgNote: $('bgNote'), solidRow: $('solidRow'), bgColor: $('bgColor'), solidSwatches: $('solidSwatches'),
   gradientRow: $('gradientRow'), gradFrom: $('gradFrom'), gradTo: $('gradTo'), gradients: $('gradients'),
   shadowOn: $('shadowOn'), shadowStrength: $('shadowStrength'), shadowOut: $('shadowOut'),
-  format: $('format'), padding: $('padding'), paddingOut: $('paddingOut'), caption: $('caption'), captionLayer: $('captionLayer'),
+  format: $('format'), padding: $('padding'), paddingOut: $('paddingOut'), caption: $('caption'), captionLayer: $('captionLayer'), captionToneRow: $('captionToneRow'), captionTone: $('captionTone'),
   scaleSeg: $('scaleSeg'), sizeLine: $('sizeLine'), downloadBtn: $('downloadBtn'), copyBtn: $('copyBtn'),
   dropOverlay: $('dropOverlay'), toast: $('toast'), progress: $('progress'),
   saveModal: $('saveModal'), saveImg: $('saveImg'), saveClose: $('saveClose'), saveLink: $('saveLink'),
@@ -113,12 +113,13 @@ for (const t of ['pointerleave', 'focusout']) el.toast.addEventListener(t, () =>
 // State
 // ---------------------------------------------------------------------------
 const STORAGE_KEY = 'frame.v1';
+const CAPTION_TONES = ['auto', 'dark', 'light'];
 const defaults = () => ({
   deviceId: 'iphone', colorId: DEVICES.iphone.defaultColor, viewId: 'tilt-left', orientation: 'portrait',
   fit: 'fill', glare: false, cleanBar: false,
   background: { type: 'transparent', color: '#F4F3F0', gradientId: 'mist', from: GRADIENTS[0].a, to: GRADIENTS[0].b },
   shadow: { on: true, intensity: 1 }, format: 'auto', scale: 2, padding: 0.10, urlText: 'yourproduct.com',
-  caption: '', image: null
+  caption: '', captionTone: 'auto', image: null
 });
 
 function loadPersisted() {
@@ -149,6 +150,7 @@ function loadPersisted() {
     if (typeof p.padding === 'number') s.padding = clamp(p.padding, 0.04, 0.25);
     if (typeof p.urlText === 'string') s.urlText = p.urlText.slice(0, 40);
     if (typeof p.caption === 'string') s.caption = p.caption.slice(0, CAPTION.maxLength);
+    if (CAPTION_TONES.includes(p.captionTone)) s.captionTone = p.captionTone;
   } catch (e) { /* storage unavailable */ }
   keepOpaque(s);
   return s;
@@ -384,7 +386,9 @@ function meanHex(a, b) {
   return '#' + [1, 3, 5].map((i) => Math.round((parseInt(a.slice(i, i + 2), 16) + parseInt(b.slice(i, i + 2), 16)) / 2).toString(16).padStart(2, '0')).join('');
 }
 
-function captionColour(bg) {
+function captionColour(bg, tone) {
+  if (tone === 'dark') return CAPTION_DARK;
+  if (tone === 'light') return '#FFFFFF';
   if (bg.type === 'transparent') return CAPTION_DARK;
   const g = resolveGradient(bg);
   const L = luminance(bg.type === 'solid' ? bg.color : meanHex(g.a, g.b));
@@ -392,7 +396,8 @@ function captionColour(bg) {
 }
 
 function syncCaption() {
-  stage.setCaption({ text: captionText(), color: captionColour(state.background) });
+  stage.setCaption({ text: captionText(), color: captionColour(state.background, state.captionTone) });
+  el.captionToneRow.hidden = !captionText().trim();
 }
 
 function setCaption(text, { animate = true } = {}) {
@@ -617,6 +622,7 @@ async function addFiles(files, mode) {
       return;
     }
     if (replaced) fresh[0].caption = replaced.caption;
+    else if (!shots.length) fresh[0].caption = state.caption;
     const at = replaced ? shots.indexOf(replaced) : -1;
     const next = shots.slice();
     if (at >= 0) next.splice(at, 1, ...fresh);
@@ -884,6 +890,10 @@ function wireControls() {
     }, 150);
   });
   el.caption.addEventListener('input', () => setCaption(el.caption.value));
+  el.captionTone.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-tone]');
+    if (b) setState({ captionTone: b.dataset.tone });
+  });
   el.switchBtn.addEventListener('click', () => {
     const id = el.switchBtn.dataset.device;
     if (id) setState({ deviceId: id });
@@ -1140,6 +1150,7 @@ function syncUI() {
   el.paddingOut.textContent = `${pad}%`;
   setFill(el.padding);
   if (el.caption.value !== captionText()) el.caption.value = captionText();
+  pressed(el.captionTone, 'tone', state.captionTone);
   pressed(el.scaleSeg, 'scale', formatOf(state.format).fixed ? 1 : state.scale);
   syncExportButtons();
   syncShots();
@@ -1245,6 +1256,10 @@ window.__mockup = {
     setCaption(text, { animate: false });
     syncUI();
     await stage.nextFrame();
+  },
+  async setCaptionTone(tone) {
+    if (!CAPTION_TONES.includes(tone)) throw new Error('Unknown caption colour: ' + tone);
+    await apply({ captionTone: tone });
   },
   async setBackground(spec) {
     if (spec === 'transparent') return apply({ background: { type: 'transparent' } });

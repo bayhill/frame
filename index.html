@@ -453,6 +453,14 @@ input[type=range]:disabled { opacity: 0.45; }
             <label for="caption" class="sub">Caption</label>
             <input class="text-input" id="caption" type="text" maxlength="80" placeholder="Add a headline" autocomplete="off">
           </div>
+          <div class="range-row" id="captionToneRow" style="grid-template-columns: 64px 1fr" hidden>
+            <span class="sub" id="l-tone">Colour</span>
+            <div class="seg" id="captionTone" role="group" aria-labelledby="l-tone">
+              <button type="button" data-tone="auto">Auto</button>
+              <button type="button" data-tone="dark">Dark</button>
+              <button type="button" data-tone="light">Light</button>
+            </div>
+          </div>
         </div>
       </section>
     </div>

@@ -389,10 +389,13 @@ with sync_playwright() as p:
         ev('__mockup.setBackground("#1B1C1E")')
         lit = mask(img(export()), lambda v: v > 240, True)
         white = sum(lit.crop((0, cap[1], 1920, cap[3] + 1)).histogram()[255:]) if cap else 0
-        ev('__mockup.setBackground("#FFFFFF")'); ev('__mockup.setCaption("")')
+        ev('__mockup.setBackground("#F4F3F0")'); ev('__mockup.setCaptionTone("light")')
+        lit = mask(img(export()), lambda v: v > 250, True)
+        light_tone = sum(lit.crop((0, cap[1], 1920, cap[3] + 1)).histogram()[255:]) if cap else 0
+        ev('__mockup.setCaptionTone("auto")'); ev('__mockup.setBackground("#FFFFFF")'); ev('__mockup.setCaption("")')
         same = export() == ref
-        check('21 caption above the device', placed and white > 200 and same and ev('__mockup.getState().caption') == '',
-              (cap, dev, dev0, round(pad), white, same))
+        check('21 caption above the device', placed and white > 200 and light_tone > 200 and same and ev('__mockup.getState().caption') == '',
+              (cap, dev, dev0, round(pad), white, light_tone, same))
     except Exception as e:
         check('21 caption above the device', False, str(e)[:200])
     ev('__mockup.setCaption("")'); ev("__mockup.setBackground('transparent')"); ev('__mockup.setFormat("auto", 2)'); ev('__mockup.setShadow(true, 1)')
