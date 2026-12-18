@@ -1,4 +1,4 @@
-"""Engineer B: automated acceptance checks 1-11 from SPEC 9.2, plus 12-20 for later features.
+"""Engineer B: automated acceptance checks 1-11 from SPEC 9.2, plus 12-21 for later features.
 python3 test/b_accept.py [--query stub] [--quick]
 """
 import argparse, base64, io, os, re, sys, time
@@ -356,6 +356,46 @@ with sync_playwright() as p:
     except Exception as e:
         check('20 custom gradient colours', False, str(e)[:200])
     ev("__mockup.setBackground({ gradient: 'mist' })"); ev("__mockup.setBackground('transparent')")
+
+    def mask(im, test, every):
+        bands = [b.point(lambda v: 255 if test(v) else 0) for b in im.convert('RGB').split()]
+        join = ImageChops.darker if every else ImageChops.lighter
+        return join(join(bands[0], bands[1]), bands[2])
+    def ink_groups(m, gap=10):
+        out = []
+        for y in range(m.size[1]):
+            if not m.crop((0, y, m.size[0], y + 1)).getbbox(): continue
+            if out and y - out[-1][1] <= gap: out[-1][1] = y
+            else: out.append([y, y])
+        return out
+    def box(m, y0, y1):
+        b = m.crop((0, y0, m.size[0], y1 + 1)).getbbox()
+        return (b[0], y0 + b[1], b[2], y0 + b[3]) if b else None
+    try:
+        ev('__mockup.setDevice("iphone")'); ev('__mockup.setView("front")'); ev('__mockup.setFormat("16:9", 1)')
+        ev('__mockup.setBackground("#FFFFFF")'); ev('__mockup.setShadow(false)'); ev('__mockup.setPadding(0.10)')
+        export = lambda: ev('__mockup.renderToDataURL(1920, 1080)')
+        ref = export()
+        ink = lambda im: mask(im, lambda v: v < 235, False)
+        dev0 = ink(img(ref)).getbbox()
+        ev('__mockup.setCaption("Plan your week in minutes")')
+        light = img(export())
+        g = ink_groups(ink(light))
+        pad = ev('__mockup.getState().params.padding') * 1080
+        cap = box(mask(light, lambda v: v < 80, True), *g[0]) if len(g) > 1 else None
+        dev = box(ink(light), g[1][0], g[-1][1]) if len(g) > 1 else None
+        placed = bool(cap and dev) and cap[3] < dev[1] and dev[1] > dev0[1] and cap[1] >= pad - 2 \
+            and dev[0] >= pad - 2 and dev[2] <= 1920 - pad + 2 and dev[3] <= 1080 - pad + 2
+        ev('__mockup.setBackground("#1B1C1E")')
+        lit = mask(img(export()), lambda v: v > 240, True)
+        white = sum(lit.crop((0, cap[1], 1920, cap[3] + 1)).histogram()[255:]) if cap else 0
+        ev('__mockup.setBackground("#FFFFFF")'); ev('__mockup.setCaption("")')
+        same = export() == ref
+        check('21 caption above the device', placed and white > 200 and same and ev('__mockup.getState().caption') == '',
+              (cap, dev, dev0, round(pad), white, same))
+    except Exception as e:
+        check('21 caption above the device', False, str(e)[:200])
+    ev('__mockup.setCaption("")'); ev("__mockup.setBackground('transparent')"); ev('__mockup.setFormat("auto", 2)'); ev('__mockup.setShadow(true, 1)')
     print('errors:', errs[:5])
     b.close()
 

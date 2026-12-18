@@ -6,7 +6,7 @@ import { SHADOWS, ORBIT_LIMITS, STUDIO } from './views.js';
 export { STUDIO }; // test/r tunes it through this module
 
 const D2R = Math.PI / 180;
-const TWEEN_KEYS = ['az', 'el', 'roll', 'rx', 'fov', 'orientAngle', 'frameAspect', 'padding'];
+const TWEEN_KEYS = ['az', 'el', 'roll', 'rx', 'fov', 'orientAngle', 'frameAspect', 'padding', 'captionSpace'];
 const STAGE_MARGIN = 32;
 // Laptop framing: device points plus the footprint grown by 5% (the ground shadow is built to fade
 // out within the padding beyond that, so it never steers or shrinks the composition).
@@ -122,6 +122,94 @@ export function shadowAllowance(layers, on = true, padding = 0) {
   }
   for (const k in pad) pad[k] = Math.max(0, pad[k] - padding);
   return pad;
+}
+
+export const CAPTION = { size: 0.07, lineHeight: 1.2, gap: 0.5, maxLines: 3, maxLength: 80 };
+const CAPTION_MEASURE_PX = 100;
+const ELLIPSIS = '\u2026';
+let captionMeasure = null;
+let captionFontStack = '';
+const captionWidths = new Map();
+
+function captionFont(px) {
+  if (!captionFontStack) captionFontStack = getComputedStyle(document.documentElement).getPropertyValue('--font').trim() || 'sans-serif';
+  return `600 ${px}px ${captionFontStack}`;
+}
+
+function captionWidth(s) {
+  let w = captionWidths.get(s);
+  if (w !== undefined) return w;
+  if (!captionMeasure) {
+    captionMeasure = document.createElement('canvas').getContext('2d');
+    captionMeasure.font = captionFont(CAPTION_MEASURE_PX);
+  }
+  if (captionWidths.size > 2000) captionWidths.clear();
+  w = captionMeasure.measureText(s).width;
+  captionWidths.set(s, w);
+  return w;
+}
+
+function splitWord(word, max) {
+  const parts = [];
+  let rest = Array.from(word);
+  while (rest.length && captionWidth(rest.join('')) > max) {
+    let k = 1;
+    while (k < rest.length && captionWidth(rest.slice(0, k + 1).join('')) <= max) k++;
+    parts.push(rest.slice(0, k).join(''));
+    rest = rest.slice(k);
+  }
+  if (rest.length) parts.push(rest.join(''));
+  return parts;
+}
+
+function withEllipsis(line, max) {
+  const words = line.split(' ');
+  while (words.length > 1 && captionWidth(words.join(' ') + ELLIPSIS) > max) words.pop();
+  let chars = Array.from(words.join(' '));
+  while (chars.length && captionWidth(chars.join('').trimEnd() + ELLIPSIS) > max) chars.pop();
+  return chars.join('').trimEnd() + ELLIPSIS;
+}
+
+export function captionLines(text, aspect, padding) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const M = Math.min(aspect, 1);
+  const max = ((aspect - 2 * padding * M) / (CAPTION.size * M)) * CAPTION_MEASURE_PX;
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    const joined = line ? `${line} ${word}` : word;
+    if (captionWidth(joined) <= max) { line = joined; continue; }
+    if (line) lines.push(line);
+    const parts = splitWord(word, max);
+    line = parts.pop();
+    lines.push(...parts);
+    if (lines.length > CAPTION.maxLines) break;
+  }
+  lines.push(line);
+  if (lines.length <= CAPTION.maxLines) return lines;
+  const kept = lines.slice(0, CAPTION.maxLines);
+  kept[CAPTION.maxLines - 1] = withEllipsis(kept[CAPTION.maxLines - 1], max);
+  return kept;
+}
+
+export function captionSpaceFor(lines) {
+  return lines.length ? (lines.length * CAPTION.lineHeight + CAPTION.gap) * CAPTION.size : 0;
+}
+
+export function drawCaption(ctx, lines, color, x, y, fw, fh, padding) {
+  if (!lines.length) return;
+  const M = Math.min(fw, fh);
+  const size = CAPTION.size * M;
+  ctx.save();
+  ctx.translate(x + fw / 2, y + padding * M);
+  ctx.scale(size / CAPTION_MEASURE_PX, size / CAPTION_MEASURE_PX);
+  ctx.font = captionFont(CAPTION_MEASURE_PX);
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  lines.forEach((line, i) => ctx.fillText(line, 0, (i + 0.5) * CAPTION.lineHeight * CAPTION_MEASURE_PX));
+  ctx.restore();
 }
 
 // ---------------------------------------------------------------------------
@@ -305,10 +393,11 @@ function buildStudio() {
 // Stage
 // ---------------------------------------------------------------------------
 export class Stage {
-  constructor({ stageEl, glCanvas, shadowCanvas, bgEl, outlineEl, onFree, onOrbitEnd, onContextLost, onContextRestored }) {
+  constructor({ stageEl, glCanvas, shadowCanvas, captionCanvas, bgEl, outlineEl, onFree, onOrbitEnd, onContextLost, onContextRestored }) {
     this.stageEl = stageEl;
     this.glCanvas = glCanvas;
     this.shadowCanvas = shadowCanvas;
+    this.captionCanvas = captionCanvas;
     this.bgEl = bgEl;
     this.outlineEl = outlineEl;
     this.onFree = onFree || (() => {});
@@ -375,7 +464,8 @@ export class Stage {
     });
     this.controls.addEventListener('change', () => this.invalidate());
 
-    this.params = { az: 0, el: 0, roll: 0, rx: 0, fov: 22, orientAngle: 0, frameAspect: 1, padding: 0.1 };
+    this.params = { az: 0, el: 0, roll: 0, rx: 0, fov: 22, orientAngle: 0, frameAspect: 1, padding: 0.1, captionSpace: 0 };
+    this.caption = { text: '', color: '#1B1C1E' };
     this.free = false;
     this.tween = null;
     this.viewSet = 'slab';
@@ -387,6 +477,8 @@ export class Stage {
     this.size = { w: 1, h: 1 };
     this._shadowCtx = shadowCanvas.getContext('2d');
     this._shadowSmall = document.createElement('canvas');
+    this._captionCtx = captionCanvas.getContext('2d');
+    this._captionKey = '';
 
     glCanvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -453,6 +545,9 @@ export class Stage {
     this.shadowCanvas.height = Math.max(1, Math.round(h * pr * 0.5));
     this._shadowSmall.width = Math.max(1, Math.round(w * pr * 0.25));
     this._shadowSmall.height = Math.max(1, Math.round(h * pr * 0.25));
+    this.captionCanvas.width = Math.max(1, Math.round(w * pr));
+    this.captionCanvas.height = Math.max(1, Math.round(h * pr));
+    this._captionKey = '';
     if (sync && !this.lost) {
       if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; }
       this._frame(performance.now());
@@ -655,17 +750,45 @@ export class Stage {
     return pts;
   }
 
-  /** Per-side padding added for the active drop shadow (fractions of M). */
-  _fitExtra(padding = this.params.padding) {
+  /** Per-side padding added for the active drop shadow and the caption (fractions of M). */
+  _fitExtra(padding, captionSpace) {
     const sh = this.shadow;
-    return shadowAllowance(sh.layers, !!(sh.on && sh.kind === 'drop' && sh.layers && sh.intensity > 0), padding);
+    const e = shadowAllowance(sh.layers, !!(sh.on && sh.kind === 'drop' && sh.layers && sh.intensity > 0), padding);
+    if (captionSpace) e.top += captionSpace;
+    return e;
+  }
+
+  setCaption({ text, color }) {
+    if (text === this.caption.text && color === this.caption.color) return;
+    this.caption = { text, color };
+    this.invalidate();
+  }
+
+  captionLines(aspect, padding) {
+    return captionLines(this.caption.text, aspect, padding);
+  }
+
+  captionSpace(aspect, padding) {
+    return captionSpaceFor(this.captionLines(aspect, padding));
   }
 
   /** Auto (tight) aspect for params p (SPEC 5.3). */
   computeAutoAspect(p) {
+    let A = this._autoAspect(p, 0);
+    let space = this.captionSpace(A, p.padding);
+    for (let i = 0; space && i < CAPTION.maxLines; i++) {
+      A = this._autoAspect(p, space);
+      const next = this.captionSpace(A, p.padding);
+      if (next <= space) break;
+      space = next;
+    }
+    return A;
+  }
+
+  _autoAspect(p, captionSpace) {
     const pts = this.worldPoints(p);
     const pad = p.padding;
-    const e = this._fitExtra(pad);
+    const e = this._fitExtra(pad, captionSpace);
     const sx = 2 * pad + e.left + e.right, sy = 2 * pad + e.top + e.bottom;
     let A = 1;
     for (let i = 0; i < 2; i++) {
@@ -714,7 +837,7 @@ export class Stage {
 
   _placeCamera(p, fw, fh, aspect, fovRender) {
     const pts = this.worldPoints(p);
-    const fit = fitPoints(pts, { az: p.az, el: p.el, fov: p.fov, fw, fh, padding: p.padding, extra: this._fitExtra(p.padding) });
+    const fit = fitPoints(pts, { az: p.az, el: p.el, fov: p.fov, fw, fh, padding: p.padding, extra: this._fitExtra(p.padding, p.captionSpace) });
     // The studio turns with the camera so its strips always land on the visible edges.
     this.scene.environmentRotation.set(0, p.az * D2R, 0);
     if (this.groundMesh) {
@@ -793,6 +916,7 @@ export class Stage {
     this._applyPose(p);
     const fr = this.frameRect(p.frameAspect);
     this._updateFrameDom(fr);
+    this._drawCaptionLayer(fr, p);
     const { w, h } = this.size;
     const fovRender = (2 * Math.atan(Math.tan((p.fov * D2R) / 2) * (h / fr.h))) / D2R;
     this._placeCamera(p, fr.w, fr.h, w / h, fovRender);
@@ -813,6 +937,19 @@ export class Stage {
         sctx.drawImage(target, 0, 0, this.shadowCanvas.width, this.shadowCanvas.height);
       }
     }
+  }
+
+  _drawCaptionLayer(fr, p) {
+    const c = this.captionCanvas;
+    const key = [c.width, c.height, fr.x, fr.y, fr.w, fr.h, p.frameAspect, p.padding, this.caption.text, this.caption.color].join('|');
+    if (key === this._captionKey) return;
+    this._captionKey = key;
+    const ctx = this._captionCtx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, c.width, c.height);
+    const k = c.width / this.size.w;
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    drawCaption(ctx, this.captionLines(p.frameAspect, p.padding), this.caption.color, fr.x, fr.y, fr.w, fr.h, p.padding);
   }
 
   // ---- export --------------------------------------------------------------

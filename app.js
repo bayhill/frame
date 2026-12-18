@@ -1,5 +1,5 @@
 // Bootstrap, state store, UI wiring and test hooks.
-import { Stage } from './stage.js';
+import { Stage, CAPTION } from './stage.js';
 import {
   VIEW_ORDER, VIEW_LABELS, PRESET_IDS, SHADOWS, FORMATS, GRADIENTS, SOLID_PRESETS, AUTO_LONG_EDGE, ORBIT_LIMITS, viewParams, resolveGradient
 } from './views.js';
@@ -49,7 +49,7 @@ const el = {
   bgSeg: $('bgSeg'), bgNote: $('bgNote'), solidRow: $('solidRow'), bgColor: $('bgColor'), solidSwatches: $('solidSwatches'),
   gradientRow: $('gradientRow'), gradFrom: $('gradFrom'), gradTo: $('gradTo'), gradients: $('gradients'),
   shadowOn: $('shadowOn'), shadowStrength: $('shadowStrength'), shadowOut: $('shadowOut'),
-  format: $('format'), padding: $('padding'), paddingOut: $('paddingOut'),
+  format: $('format'), padding: $('padding'), paddingOut: $('paddingOut'), caption: $('caption'), captionLayer: $('captionLayer'),
   scaleSeg: $('scaleSeg'), sizeLine: $('sizeLine'), downloadBtn: $('downloadBtn'), copyBtn: $('copyBtn'),
   dropOverlay: $('dropOverlay'), toast: $('toast'), progress: $('progress'),
   saveModal: $('saveModal'), saveImg: $('saveImg'), saveClose: $('saveClose'), saveLink: $('saveLink'),
@@ -118,7 +118,7 @@ const defaults = () => ({
   fit: 'fill', glare: false, cleanBar: false,
   background: { type: 'transparent', color: '#F4F3F0', gradientId: 'mist', from: GRADIENTS[0].a, to: GRADIENTS[0].b },
   shadow: { on: true, intensity: 1 }, format: 'auto', scale: 2, padding: 0.10, urlText: 'yourproduct.com',
-  image: null
+  caption: '', image: null
 });
 
 function loadPersisted() {
@@ -148,6 +148,7 @@ function loadPersisted() {
     if ([1, 2, 4].includes(p.scale)) s.scale = p.scale;
     if (typeof p.padding === 'number') s.padding = clamp(p.padding, 0.04, 0.25);
     if (typeof p.urlText === 'string') s.urlText = p.urlText.slice(0, 40);
+    if (typeof p.caption === 'string') s.caption = p.caption.slice(0, CAPTION.maxLength);
   } catch (e) { /* storage unavailable */ }
   keepOpaque(s);
   return s;
@@ -192,7 +193,7 @@ let glLost = false;
 let stage;
 try {
   stage = new Stage({
-    stageEl: el.stage, glCanvas: el.gl, shadowCanvas: el.shadow, bgEl: el.frameBg, outlineEl: el.outline,
+    stageEl: el.stage, glCanvas: el.gl, shadowCanvas: el.shadow, captionCanvas: el.captionLayer, bgEl: el.frameBg, outlineEl: el.outline,
     onFree: () => {
       if (state.viewId !== 'free') { state.viewId = 'free'; syncViewUI(); persist(); }
       el.hint.classList.add('gone');
@@ -358,9 +359,51 @@ function computeTarget({ keepOrbit = false } = {}) {
     orientAngle: effOrientation() === 'landscape' ? 90 : 0,
     padding: Math.max(state.padding, preset.pad)
   };
+  return frameTarget(t);
+}
+
+function frameTarget(t) {
   const fmt = formatOf(state.format);
   t.frameAspect = fmt.id === 'auto' ? stage.computeAutoAspect(t) : fmt.w / fmt.h;
+  t.captionSpace = stage.captionSpace(t.frameAspect, t.padding);
   return t;
+}
+
+const captionText = () => (state.image ? state.image.caption || '' : state.caption);
+
+const CAPTION_DARK = '#1B1C1E';
+function luminance(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function meanHex(a, b) {
+  return '#' + [1, 3, 5].map((i) => Math.round((parseInt(a.slice(i, i + 2), 16) + parseInt(b.slice(i, i + 2), 16)) / 2).toString(16).padStart(2, '0')).join('');
+}
+
+function captionColour(bg) {
+  if (bg.type === 'transparent') return CAPTION_DARK;
+  const g = resolveGradient(bg);
+  const L = luminance(bg.type === 'solid' ? bg.color : meanHex(g.a, g.b));
+  return (L + 0.05) / (luminance(CAPTION_DARK) + 0.05) >= 1.05 / (L + 0.05) ? CAPTION_DARK : '#FFFFFF';
+}
+
+function syncCaption() {
+  stage.setCaption({ text: captionText(), color: captionColour(state.background) });
+}
+
+function setCaption(text, { animate = true } = {}) {
+  const value = String(text).slice(0, CAPTION.maxLength);
+  if (state.image) state.image.caption = value; else state.caption = value;
+  if (el.caption.value !== value) el.caption.value = value;
+  syncCaption();
+  const now = stage.targetParams();
+  const next = computeTarget();
+  if (next.captionSpace !== now.captionSpace || next.frameAspect !== now.frameAspect) retarget({ animate });
+  persist();
 }
 
 function retarget({ animate = true, keepOrbit = false, tweenKeys } = {}) {
@@ -396,6 +439,7 @@ async function setState(patch, { animate = true } = {}) {
   if (patch.shadow) patch = { ...patch, shadow: { ...state.shadow, ...patch.shadow } };
   Object.assign(state, patch);
   keepOpaque(state);
+  syncCaption();
 
   const deviceChanged = 'deviceId' in patch && patch.deviceId !== prev.deviceId;
   if (deviceChanged) for (const s of shots) delete s.orientation;
@@ -492,7 +536,7 @@ function snapshotDevice() {
 
 // The set. state.image is the active shot and the only one holding a decoded bitmap; device, view,
 // background and the rest of the state apply to every shot. Not persisted.
-// shot = { blob, name, width, height, thumb, statusBar, bitmap, orientation? (chosen by hand) }
+// shot = { blob, name, width, height, thumb, statusBar, bitmap, caption, orientation? (chosen by hand) }
 const MAX_SHOTS = 40;
 const UNSUPPORTED = 'That file type is not supported. Use PNG, JPG or WebP.';
 let shots = [];
@@ -511,7 +555,7 @@ async function readShot(blob, name) {
   try {
     const bitmap = await decodeImage(blob);
     const small = await thumbnail(bitmap).catch(() => null);
-    return { blob, name, width: bitmap.width, height: bitmap.height, thumb: URL.createObjectURL(small || blob), statusBar: findStatusBar(bitmap), bitmap };
+    return { blob, name, width: bitmap.width, height: bitmap.height, thumb: URL.createObjectURL(small || blob), statusBar: findStatusBar(bitmap), bitmap, caption: '' };
   } catch (e) {
     return null;
   }
@@ -572,6 +616,7 @@ async function addFiles(files, mode) {
       toast(tooMany ? `A set can hold ${MAX_SHOTS} screenshots.` : files.length > 1 ? 'Those file types are not supported. Use PNG, JPG or WebP.' : UNSUPPORTED);
       return;
     }
+    if (replaced) fresh[0].caption = replaced.caption;
     const at = replaced ? shots.indexOf(replaced) : -1;
     const next = shots.slice();
     if (at >= 0) next.splice(at, 1, ...fresh);
@@ -838,6 +883,7 @@ function wireControls() {
       persist();
     }, 150);
   });
+  el.caption.addEventListener('input', () => setCaption(el.caption.value));
   el.switchBtn.addEventListener('click', () => {
     const id = el.switchBtn.dataset.device;
     if (id) setState({ deviceId: id });
@@ -879,9 +925,7 @@ function nudgeOrbit() {
   stage.setShadow({ on: state.shadow.on, intensity: state.shadow.intensity, ...spec });
   const t = computeTarget();
   t.az += t.az > lim - 20 ? -20 : 20;
-  const fmt = formatOf(state.format);
-  if (fmt.id === 'auto') t.frameAspect = stage.computeAutoAspect(t);
-  stage.setTarget(t, { animate: true, free: true });
+  stage.setTarget(frameTarget(t), { animate: true, free: true });
   el.hint.classList.add('gone');
   syncUI();
   persist();
@@ -1095,6 +1139,7 @@ function syncUI() {
   el.padding.value = pad;
   el.paddingOut.textContent = `${pad}%`;
   setFill(el.padding);
+  if (el.caption.value !== captionText()) el.caption.value = captionText();
   pressed(el.scaleSeg, 'scale', formatOf(state.format).fixed ? 1 : state.scale);
   syncExportButtons();
   syncShots();
@@ -1137,6 +1182,7 @@ buildBackgroundControls();
 buildFormatSelect();
 wireControls();
 if (!meta().supportsLandscape) state.orientation = DEVICES[state.deviceId].defaultOrientation;
+syncCaption();
 buildCurrentDevice();
 retarget({ animate: false });
 syncUI();
@@ -1195,6 +1241,11 @@ window.__mockup = {
   async setCleanBar(on) { await apply({ cleanBar: !!on }); },
   async setShadow(on, intensity = 1) { await apply({ shadow: { on: !!on, intensity: clamp(+intensity, 0, 1.5) } }); },
   async setPadding(p) { await apply({ padding: clamp(+p, 0.04, 0.25) }); },
+  async setCaption(text) {
+    setCaption(text, { animate: false });
+    syncUI();
+    await stage.nextFrame();
+  },
   async setBackground(spec) {
     if (spec === 'transparent') return apply({ background: { type: 'transparent' } });
     if (isHex(spec)) return apply({ background: { type: 'solid', color: spec.toUpperCase() } });
@@ -1233,6 +1284,7 @@ window.__mockup = {
     const out = outputSize();
     copy.frame = { w: out.w, h: out.h };
     copy.frameCount = stage.frameCount;
+    copy.caption = captionText();
     copy.mismatch = mismatch;
     copy.canCleanBar = canCleanBar();
     copy.shots = shots.map((s) => s.name);

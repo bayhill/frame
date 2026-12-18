@@ -8,6 +8,7 @@ Drop in a screenshot, pick a device and a view, export a high-resolution PNG of 
 - Views: Front, Angled left, Angled right, Isometric, Floating, Flat lay, Free orbit; portrait or landscape
 - Background: transparent, solid colour, or a gradient from a preset or your own two colours; soft drop shadow
 - Export: 1x, 2x or 4x PNG, or copy to clipboard for PowerPoint and Keynote
+- Captions: a headline above the device, one per screenshot
 - App Store sizes for iPhone and iPad, saved as PNGs without an alpha channel
 - Sets: drop several screenshots, style them once and download them all as a ZIP
 - Clean status bar: 9:41, full signal and a full battery on phone screenshots

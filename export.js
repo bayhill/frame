@@ -1,5 +1,5 @@
 // Compositing, size guard, PNG download and clipboard (SPEC 8).
-import { drawShadow } from './stage.js';
+import { drawShadow, drawCaption } from './stage.js';
 import { FORMATS, resolveGradient } from './views.js';
 import { capArea } from './screen.js';
 
@@ -73,6 +73,8 @@ export async function renderComposite(w, h, { silent = false } = {}) {
       onTile: (src, x, y, cw, ch) => ctx.drawImage(src, 0, 0, cw, ch, x, y, cw, ch)
     });
     if (contextLost(stage)) throw new Error('context-lost');
+    const p = stage.targetParams();
+    drawCaption(ctx, stage.captionLines(p.frameAspect, p.padding), stage.caption.color, 0, 0, g.w, g.h, p.padding);
   } catch (e) {
     canvas.width = canvas.height = 0;
     throw e;
