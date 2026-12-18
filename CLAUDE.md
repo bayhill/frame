@@ -21,6 +21,7 @@ Browser tool that puts a screenshot onto a realistic 3D device (iPhone, iPad, Ma
 - `demo.js`: built-in "Palette" demo screenshots per device.
 - `export.js`: compositing, size guards (area cap from `screen.js`), PNG download (`rgbPNG`, a small RGB PNG encoder without alpha, for the App Store formats; `canvasToBlob` otherwise), set download as a store-only ZIP, clipboard copy.
 - `bin/frame.mjs`: the `frame` command line tool. Starts its own static server on a free port on 127.0.0.1 (three from `node_modules` in place of the CDN when installed), opens the page in headless Chrome (`playwright-core`, `channel: 'chrome'` or `CHROME_PATH`; `--software` for the SwiftShader flags), loads the screenshots through `#fileInput` so `betterDevice` picks the device as a drop would, then applies `--look` and the other options through the `window.__mockup` hooks (so an explicit device always wins), and writes what `renderFiles` returns. Help and validation read `views.js` and `devices.js` directly (`"type": "module"` in package.json). Exit codes: 0 done, 1 rendering failed, 2 invalid arguments.
+- `docs/cli.md`: the command line reference (options, values, defaults, automatic device, order of application, output names, exit codes), written from real runs. Update it when a device, finish, view, format, store size or option changes.
 - `test/common.py`: shared by every test script (launch flags, CDN route to `node_modules/three`, open the page until ready).
 - `docs/renders/`: reference renders of the current state.
 

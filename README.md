@@ -37,7 +37,7 @@ node bin/frame.mjs shots/*.png --device iphone --view floating --out mockups
 node bin/frame.mjs home.png settings.png --look 'https://bayhill.github.io/frame/#look=v1.…' --format store-set
 node bin/frame.mjs shots/*.png --captions captions.txt --background mist --format appstore-iphone
 ```
-Screenshots given together form one set and share one look. A look link copied from the page sets everything first; the other options override it. `--captions` takes one caption per line, in the order of the images. Without `--device` or a look, the device that fits the first screenshot is used. `--software` renders without a GPU. `node bin/frame.mjs --help` lists every option and value.
+Screenshots given together form one set and share one look. A look link copied from the page sets everything first; the other options override it. `--captions` takes one caption per line, in the order of the images. Without `--device` or a look, the device that fits the first screenshot is used. `--software` renders without a GPU. `node bin/frame.mjs --help` lists every option and value, and [docs/cli.md](docs/cli.md) is the full reference.
 
 ## Browser support
 Needs import maps and WebGL2: Safari 16.4, Chrome 89 or Firefox 108 or later.
