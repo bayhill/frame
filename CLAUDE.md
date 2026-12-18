@@ -16,9 +16,10 @@ Browser tool that puts a screenshot onto a realistic 3D device (iPhone, Android,
 - `stage.js`: renderer, procedural studio environment (built from `STUDIO` in `views.js`, rotates with camera), framing solver, OrbitControls, tweens, drop shadow layer, caption (`captionLines`, balanced breaks, `drawCaption`, drawn on its own layer and in the export; its height is reserved as extra top padding, `captionSpace`), MacBook ground shadow, tiled export (`renderExport`, `renderExportTiled`), context-loss handling. `?debug` exposes `window.__stage`.
 - `views.js`: view presets per device class (camera az/el/fov, padding), shadow presets, formats, backgrounds, studio lights (`STUDIO`). Pure data.
 - `devices.js`: `DEVICES`, `DEVICE_ORDER`, `buildDevice(id, {colorId, screenTexture, urlText})`. Device contract: mm units, group centred on the origin; slab devices are built upright (width X, height Y, depth Z, screen facing +Z, top at +Y), the MacBook has its base in the XZ plane with the front edge at +Z and the lid tilted back 12 degrees; `screenMesh` UVs span 0..1 over the screen with v=1 at the top, so a canvas texture shows upright; the screen has rounded corners as geometry, not alpha; landscape is not the builder's concern (`orientGroup` and `screen.js` handle it); materials are created per instance and `dispose()` leaves the app's screen texture alone; front glass, screen, island, notch or punch-hole sit 0.02, 0.05 and 0.08 mm above the front face to avoid z-fighting; no shadow maps, no logos; `framePoints` are the bounding box corners (MacBook: base corners plus lid corners) and `groundShadow` is null except on the MacBook. Screen glare is a shader patch (`addGlass`) on the screen, border and island or notch that mirrors the `STUDIO` cards plus glass-only `panels`; off adds nothing to the pixels.
-- `screen.js`: fill/fit, letterbox colour, landscape pre-rotation, texture resolution, status bar detection and cleaning (`findStatusBar`), black strip above full-screen Mac windows (`notchStrip`).
+- `screen.js`: fill/fit, `capArea` (16.7 MP canvas cap on iOS and touch-only devices), `thumbnail` (160 px set thumbnails), letterbox colour, landscape pre-rotation, texture resolution, status bar detection and cleaning (`findStatusBar`), black strip above full-screen Mac windows (`notchStrip`).
 - `demo.js`: built-in "Palette" demo screenshots per device.
-- `export.js`: compositing, size guards (16.7 MP on touch devices), PNG download (RGB without alpha for the App Store formats), set download as a store-only ZIP, clipboard copy.
+- `export.js`: compositing, size guards (area cap from `screen.js`), PNG download (`rgbPNG`, a small RGB PNG encoder without alpha, for the App Store formats; `canvasToBlob` otherwise), set download as a store-only ZIP, clipboard copy.
+- `test/common.py`: shared by every test script (launch flags, CDN route to `node_modules/three`, open the page until ready).
 - `docs/renders/`: reference renders of the current state.
 
 ## Running
@@ -26,11 +27,11 @@ Browser tool that puts a screenshot onto a realistic 3D device (iPhone, Android,
 npm install            # installs three 0.170.0 for local tests
 npm run serve          # http://localhost:8765/index.html
 ```
-Tests use Python Playwright (`pip install playwright pillow && python3 -m playwright install chromium`). Set `CHROME_PATH` to use a specific Chrome; otherwise Playwright's bundled Chromium is used. Start `npm run serve` first.
-- `npm test` (`test/b_accept.py`): 20 acceptance checks (load, alpha, colour accuracy, shadow, framing, landscape, aspect notice, idle, 6400 px export, solid background, automatic device, clean status bar, glare, full-screen Mac window, set as ZIP, double-click on Remove, free orbit after reload, App Store PNG without alpha, custom gradient, caption). Keep at 20/20.
+Tests use Python Playwright (`pip install playwright pillow && python3 -m playwright install chromium`). Set `CHROME_PATH` to use a specific Chrome; otherwise Playwright's bundled Chromium is used. Start `npm run serve` first. CI runs the suite in `.github/workflows/test.yml`.
+- `npm test` (`test/b_accept.py`): 20 acceptance checks, labelled 1 to 21 because 3 and 4 are one check (load, alpha, colour accuracy, shadow, framing, landscape, aspect notice, idle, 6400 px export, solid background, automatic device, clean status bar, glare, full-screen Mac window, set as ZIP, double-click on Remove, free orbit after reload, App Store PNG without alpha, custom gradient, caption). The suite prints `20/20 passed`; keep it there. Set `FRAME_READY_BUDGET` (seconds, default 5) to give check 1 more time on a slow machine.
 - `npm run shots` (`test/shoot.py`): renders every device x view via `window.__mockup` into `test/out/contact.png` plus `ui.png`. Options: `--devices --views --colors --size WxH --image /path --query debug`.
 - `test/b_eval.py --vp 1280x720 --shot x.png 'js...'`: evaluate JS and screenshot.
-- `test/a/`: device-level preview page and checks. `test/r/`: rendering checks (laptop shadow, edge alpha, tiling, orbit timing, context loss).
+- `test/a/`: device-level preview page and checks. `test/r/`: rendering checks (laptop shadow, edge alpha, tiling, orbit timing, context loss). `test/README.md` lists every script.
 Tests launch Chrome with SwiftShader flags so results match across machines; a real GPU is much faster.
 
 ## Open items
@@ -39,4 +40,4 @@ Tests launch Chrome with SwiftShader flags so results match across machines; a r
 - Detail leftovers: MacBook feet, HDMI port detail, antenna bands on bevels, speaker grille moire at grazing angles.
 - Not yet tested in real Safari or on iPad.
 - Status bar cleaning and the notch strip have only been tested on synthetic screenshots.
-- Ideas: multi-device compositions, video/turntable export.
+- Ideas: multi-device scenes, turntable video, scrolling capture video, backgrounds from the screenshot's own colours, light and dark pair, more devices (watch, Android tablet, desktop display, TV), lighting presets, backdrop image, reordering a set and per-shot views.

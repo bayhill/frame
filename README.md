@@ -23,7 +23,19 @@ npm run serve
 ```
 Open http://localhost:8765/index.html. No build step: edit the `.js` files and reload.
 
-See `CLAUDE.md` for architecture, tests and open items.
+## Browser support
+Needs import maps and WebGL2: Safari 16.4, Chrome 89 or Firefox 108 or later.
+
+## Tests
+```
+npm run serve                  # in one terminal
+pip install playwright pillow && python3 -m playwright install chromium
+npm test                       # 20 acceptance checks
+npm run shots                  # every device and view into test/out
+```
+See `test/README.md` for the other scripts and `CLAUDE.md` for architecture and open items.
 
 ## Licence
 MIT, see [LICENSE](LICENSE).
+
+Frame is an independent project, not affiliated with Apple, Google or any device maker. Device names are used only to describe the mockups.
