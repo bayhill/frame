@@ -67,6 +67,13 @@ export const DEVICES = Object.freeze({
 
 export const DEVICE_ORDER = ['iphone', 'android', 'ipad', 'macbook', 'browser'];
 
+export const CLAY_COLORS = Object.freeze([
+  { label: 'White', hex: '#F2F1EE' },
+  { label: 'Stone', hex: '#CFCBC4' },
+  { label: 'Charcoal', hex: '#3A3B3E' }
+]);
+export const DEFAULT_CLAY = '#CFCBC4';
+
 // ---------------------------------------------------------------------------
 // Geometry helpers
 // ---------------------------------------------------------------------------
@@ -221,6 +228,56 @@ function setMetalColor(mat, color, lift) {
 }
 function makeBackGlass(color, roughness, clearcoat) {
   return new THREE.MeshPhysicalMaterial({ color, metalness: 0, roughness, clearcoat, clearcoatRoughness: 0.45 });
+}
+
+const CLAY_TONES = { shade: -0.22, accentOnLight: -0.14, accentOnDark: 0.14, inkOnLight: -0.42, inkOnDark: 0.42 };
+const BLACK = new THREE.Color(0, 0, 0);
+const WHITE = new THREE.Color(1, 1, 1);
+
+function makeClay(map = null) {
+  return new THREE.MeshPhysicalMaterial({ map, metalness: 0, roughness: 0.82, specularIntensity: 0.15 });
+}
+
+const CLAY_RESPONSE = [[0, 0], [32, 14], [64, 58], [96, 105], [128, 147], [160, 187], [192, 226], [224, 243], [255, 248]];
+
+function clayAlbedo(value) {
+  const seen = value * 255;
+  const i = CLAY_RESPONSE.findIndex(([, rendered]) => rendered >= seen);
+  if (i < 0) return 1;
+  if (i === 0) return 0;
+  const [a0, r0] = CLAY_RESPONSE[i - 1], [a1, r1] = CLAY_RESPONSE[i];
+  return (a0 + (a1 - a0) * (seen - r0) / (r1 - r0)) / 255;
+}
+
+function clayPalette(hex) {
+  const c = new THREE.Color(hex).convertLinearToSRGB();
+  const light = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 0.5;
+  const tone = (t) => {
+    const seen = c.clone().lerp(t < 0 ? BLACK : WHITE, Math.abs(t));
+    return new THREE.Color(clayAlbedo(seen.r), clayAlbedo(seen.g), clayAlbedo(seen.b)).convertSRGBToLinear();
+  };
+  return {
+    base: tone(0),
+    shade: tone(CLAY_TONES.shade),
+    accent: tone(light ? CLAY_TONES.accentOnLight : CLAY_TONES.accentOnDark),
+    ink: tone(light ? CLAY_TONES.inkOnLight : CLAY_TONES.inkOnDark)
+  };
+}
+
+function clayMaterials(ctx, roles) {
+  const mats = { base: makeClay(), shade: makeClay(), accent: makeClay() };
+  const roleOf = new Map();
+  for (const [role, list] of Object.entries(roles)) for (const m of list) roleOf.set(m, role);
+  const replaced = new Set();
+  ctx.inner.traverse((o) => {
+    if (!o.isMesh || o.material === ctx.screenMat) return;
+    const role = roleOf.get(o.material) || 'shade';
+    if (role === 'own') return;
+    replaced.add(o.material);
+    o.material = mats[role];
+  });
+  replaced.forEach((m) => m.dispose());
+  return mats;
 }
 
 // ---------------------------------------------------------------------------
@@ -491,7 +548,8 @@ function buildIphone(ctx) {
       back.color.copy(finish(c.back, 0.46, 0.55 * lift)); back.roughness = c.br; back.clearcoat = c.bc;
       plateau.color.copy(finish(c.back, 0.46, 0.55 * lift));
       antenna.color.copy(mixColor(c.frame, '#8E8E8C', 0.45));
-    }
+    },
+    clay: { base: [frame, buttonMetal, back, plateau, antenna, camControl], accent: [ringMetal, flashMat] }
   };
 }
 
@@ -558,7 +616,8 @@ function buildAndroid(ctx) {
       setMetalColor(ringMetal, c.frame); setMetalColor(btnMetal, c.frame);
       back.color.copy(finish(c.back)); back.roughness = c.br; back.clearcoat = c.bc;
       antenna.color.copy(mixColor(c.frame, '#7A7A7A', 0.4));
-    }
+    },
+    clay: { base: [frame, back, antenna, btnMetal], accent: [ringMetal, flashMat] }
   };
 }
 
@@ -614,7 +673,8 @@ function buildIpad(ctx) {
     applyColor(id) {
       const c = IPAD_COLORS[id];
       for (const m of [alu, plateauMat, ringMetal, btnMetal]) setMetalColor(m, c);
-    }
+    },
+    clay: { base: [alu, plateauMat, btnMetal], accent: [ringMetal, flashMat] }
   };
 }
 
@@ -794,6 +854,10 @@ function buildMacbook(ctx) {
       trackpad.color.copy(tint).multiplyScalar(0.96);
       groove.color.copy(scaledColor(c.color, 0.6));
       scoop.color.copy(scaledColor(c.color, 0.7));
+    },
+    clay: { base: [alu, lidAlu], accent: [keyMat, trackpad, groove], own: [grilleMat] },
+    applyClay(palette) {
+      grilleMat.color.copy(palette.shade);
     }
   };
 }
@@ -802,14 +866,21 @@ function buildMacbook(ctx) {
 // Browser window, section 3.6
 // ---------------------------------------------------------------------------
 
+const TRAFFIC_LIGHTS = [['#FF5F57', '#E0443E'], ['#FEBC2E', '#DEA123'], ['#28C840', '#1AAB29']];
 const BROWSER_COLORS = {
-  light: { slab: '#E4E4E7', bar: '#ECECEE', hair: '#D5D5D8', glyph: '#9A9AA0', pill: '#FFFFFF', text: '#3A3A3D', pillLine: 'rgba(0,0,0,0.06)' },
-  dark:  { slab: '#1E1E21', bar: '#2A2A2E', hair: '#1A1A1C', glyph: '#6E6E73', pill: '#1C1C1F', text: '#D0D0D4', pillLine: 'rgba(255,255,255,0.04)' }
+  light: { slab: '#E4E4E7', bar: '#ECECEE', hair: '#D5D5D8', glyph: '#9A9AA0', pill: '#FFFFFF', text: '#3A3A3D', pillLine: 'rgba(0,0,0,0.06)', lights: TRAFFIC_LIGHTS },
+  dark:  { slab: '#1E1E21', bar: '#2A2A2E', hair: '#1A1A1C', glyph: '#6E6E73', pill: '#1C1C1F', text: '#D0D0D4', pillLine: 'rgba(255,255,255,0.04)', lights: TRAFFIC_LIGHTS }
 };
 
-function drawChrome(canvas, colorId, urlText) {
+function clayChrome(palette) {
+  const hex = (color) => '#' + color.getHexString();
+  const lights = Array(3).fill([hex(palette.shade), hex(palette.shade)]);
+  return { bar: hex(palette.base), hair: hex(palette.shade), glyph: hex(palette.shade), pill: hex(palette.accent),
+    text: hex(palette.ink), pillLine: 'rgba(0,0,0,0)', lights };
+}
+
+function drawChrome(canvas, c, urlText) {
   const S = 12.8; // px per mm
-  const c = BROWSER_COLORS[colorId];
   const g = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height, cy = H / 2;
   g.clearRect(0, 0, W, H);
@@ -817,7 +888,7 @@ function drawChrome(canvas, colorId, urlText) {
   g.fillStyle = c.hair; g.fillRect(0, H - 1.5, W, 1.5);
 
   // Traffic lights
-  const lights = [[6.5, '#FF5F57', '#E0443E'], [11.9, '#FEBC2E', '#DEA123'], [17.3, '#28C840', '#1AAB29']];
+  const lights = [6.5, 11.9, 17.3].map((x, i) => [x, ...c.lights[i]]);
   for (const [x, fill, edge] of lights) {
     g.beginPath(); g.arc(x * S, cy, 1.5 * S, 0, PI * 2);
     g.fillStyle = fill; g.fill();
@@ -905,17 +976,20 @@ function buildBrowser(ctx) {
   tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = 8;
   ctx.textures.push(tex);
-  const barMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, fog: false });
+  const barMat = ctx.opts.style === 'clay' ? makeClay(tex) : new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, fog: false });
   const bar = ctx.add(rectGeometry(320, 13, [3, 3, 0, 0], 16), barMat, ctx.inner, 'chrome-bar');
   bar.position.set(0, 100, hz + 0.05);
 
   let colorId = ctx.meta.defaultColor;
+  let clayColors = null;
   let url = ctx.opts.urlText == null ? 'yourproduct.com' : ctx.opts.urlText;
-  const redraw = () => { drawChrome(canvas, colorId, url); tex.needsUpdate = true; };
+  const redraw = () => { drawChrome(canvas, clayColors || BROWSER_COLORS[colorId], url); tex.needsUpdate = true; };
 
   return {
     applyColor(id) { colorId = id; slab.color.set(BROWSER_COLORS[id].slab); redraw(); },
-    setUrlText(text) { url = text == null ? '' : String(text); redraw(); }
+    setUrlText(text) { url = text == null ? '' : String(text); redraw(); },
+    clay: { base: [slab], own: [barMat] },
+    applyClay(palette) { clayColors = clayChrome(palette); redraw(); }
   };
 }
 
@@ -982,12 +1056,22 @@ export function buildDevice(id, opts = {}) {
 
   if (api.setUrlText && opts && opts.urlText != null) api.setUrlText(opts.urlText);
 
+  const clay = opts && opts.style === 'clay' ? clayMaterials(ctx, api.clay) : null;
+  const setClayColor = (hex) => {
+    if (!clay) return;
+    const palette = clayPalette(hex);
+    for (const tone of ['base', 'shade', 'accent']) clay[tone].color.copy(palette[tone]);
+    if (api.applyClay) api.applyClay(palette);
+  };
+  setClayColor(opts && opts.clayColor ? opts.clayColor : DEFAULT_CLAY);
+
   const inst = {
     id,
     group,
     screenMesh: ctx.screenMesh,
     setScreenTexture,
     setColor,
+    setClayColor,
     setGlare(on) { ctx.glass.uGlare.value = on ? 1 : 0; },
     framePoints,
     boundsSize,

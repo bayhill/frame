@@ -26,7 +26,8 @@ try {
 } catch (e) {
   await bootFailed(e, 'models');
 }
-const { DEVICES, buildDevice } = devicesModule;
+const { DEVICES, buildDevice, CLAY_COLORS, DEFAULT_CLAY } = devicesModule;
+const STYLES = ['real', 'clay'];
 const DEVICE_ORDER = (devicesModule.DEVICE_ORDER || ['iphone', 'android', 'ipad', 'macbook', 'browser']).filter((id) => DEVICES[id]);
 
 // ---------------------------------------------------------------------------
@@ -40,7 +41,7 @@ const el = {
   fileName: $('fileName'), fileSize: $('fileSize'), replaceBtn: $('replaceBtn'), removeBtn: $('removeBtn'),
   shots: $('shots'), addBtn: $('addBtn'), clearBtn: $('clearBtn'), downloadAllBtn: $('downloadAllBtn'), settings: $('settings'), saveTitle: $('saveTitle'),
   aspectNotice: $('aspectNotice'), aspectText: $('aspectText'), switchBtn: $('switchBtn'),
-  devices: $('devices'), swatches: $('swatches'), colourName: $('colourName'),
+  devices: $('devices'), swatches: $('swatches'), colourName: $('colourName'), styleSeg: $('styleSeg'), clayColor: $('clayColor'),
   secAddress: $('secAddress'), urlInput: $('urlInput'),
   views: $('views'), resetView: $('resetView'), orient: $('orient'),
   fitSeg: $('fitSeg'), glare: $('glare'), cleanRow: $('cleanRow'), cleanBar: $('cleanBar'),
@@ -113,7 +114,7 @@ for (const t of ['pointerleave', 'focusout']) el.toast.addEventListener(t, () =>
 const STORAGE_KEY = 'frame.v1';
 const CAPTION_TONES = ['auto', 'dark', 'light'];
 const defaults = () => ({
-  deviceId: 'iphone', colorId: DEVICES.iphone.defaultColor, viewId: 'tilt-left', orientation: 'portrait',
+  deviceId: 'iphone', colorId: DEVICES.iphone.defaultColor, style: 'real', clayColor: DEFAULT_CLAY, viewId: 'tilt-left', orientation: 'portrait',
   fit: 'fill', glare: false, cleanBar: false,
   background: { type: 'transparent', color: '#F4F3F0', gradientId: 'mist', from: GRADIENTS[0].a, to: GRADIENTS[0].b },
   shadow: { on: true, intensity: 1 }, format: 'auto', scale: 2, padding: 0.10, urlText: 'yourproduct.com',
@@ -131,6 +132,8 @@ function loadPersisted() {
       const meta = DEVICES[p.deviceId];
       s.colorId = meta.colors.some((c) => c.id === p.colorId) ? p.colorId : meta.defaultColor;
     }
+    if (STYLES.includes(p.style)) s.style = p.style;
+    if (isHex(p.clayColor)) s.clayColor = p.clayColor.toUpperCase();
     if (PRESET_IDS.includes(p.viewId)) s.viewId = p.viewId;
     else if (p.viewId === 'free' && PRESET_IDS.includes(p.lastPreset)) s.viewId = p.lastPreset;
     if (p.orientation === 'portrait' || p.orientation === 'landscape') s.orientation = p.orientation;
@@ -266,7 +269,7 @@ function releaseDemo() {
 }
 
 function buildCurrentDevice() {
-  const inst = buildDevice(state.deviceId, { colorId: state.colorId, urlText: state.urlText });
+  const inst = buildDevice(state.deviceId, { colorId: state.colorId, style: state.style, clayColor: state.clayColor, urlText: state.urlText });
   stage.setDevice(inst, meta());
   device = inst;
   if (device.setUrlText) device.setUrlText(state.urlText);
@@ -470,8 +473,11 @@ async function setState(patch, { animate = true } = {}) {
     retarget({ animate: !reduce, tweenKeys: ['frameAspect'] });
     if (!reduce) requestAnimationFrame(() => el.stage.classList.remove('dip'));
     else el.stage.classList.remove('dip');
+  } else if (state.style !== prev.style) {
+    buildCurrentDevice();
   } else {
     if (device && state.colorId !== prev.colorId) device.setColor(state.colorId);
+    if (device && state.clayColor !== prev.clayColor) device.setClayColor(state.clayColor);
     if (device && state.glare !== prev.glare) device.setGlare(!!state.glare);
     const reTex = 'image' in patch || state.fit !== prev.fit || state.cleanBar !== prev.cleanBar || effOrientationOf(prev) !== effOrientation();
     if (reTex) recomposeScreen();
@@ -762,21 +768,28 @@ function buildDeviceCards() {
   }
 }
 
+function swatchKey() {
+  return state.style === 'clay' ? 'clay' : state.deviceId;
+}
+
 function buildSwatches() {
-  const m = meta();
   el.swatches.innerHTML = '';
-  for (const c of m.colors) {
+  const clay = state.style === 'clay';
+  const items = clay
+    ? CLAY_COLORS.map((c) => ({ label: c.label, swatch: c.hex, data: ['hex', c.hex], patch: { clayColor: c.hex } }))
+    : meta().colors.map((c) => ({ label: c.label, swatch: c.swatch, data: ['color', c.id], patch: { colorId: c.id } }));
+  for (const c of items) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'swatch';
     b.style.background = c.swatch;
     b.title = c.label;
-    b.setAttribute('aria-label', c.label);
-    b.dataset.color = c.id;
-    b.addEventListener('click', () => setState({ colorId: c.id }));
+    b.setAttribute('aria-label', clay ? `Clay ${c.label}` : c.label);
+    b.dataset[c.data[0]] = c.data[1];
+    b.addEventListener('click', () => setState(c.patch));
     el.swatches.appendChild(b);
   }
-  el.swatches.dataset.device = m.id;
+  el.swatches.dataset.key = swatchKey();
 }
 
 function buildViewChips() {
@@ -850,6 +863,11 @@ function wireControls() {
   el.resetView.addEventListener('click', resetView);
   el.gl.addEventListener('dblclick', resetView);
   el.gl.addEventListener('keydown', orbitByKey);
+  el.styleSeg.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-style]');
+    if (b) setState({ style: b.dataset.style });
+  });
+  el.clayColor.addEventListener('input', () => setState({ clayColor: el.clayColor.value.toUpperCase() }));
   el.orient.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-orient]');
     if (!b) return;
@@ -1118,10 +1136,20 @@ function syncShots() {
 function syncUI() {
   const m = meta();
   pressed(el.devices, 'device', state.deviceId);
-  if (el.swatches.dataset.device !== m.id) buildSwatches();
-  pressed(el.swatches, 'color', state.colorId);
-  const col = m.colors.find((c) => c.id === state.colorId);
-  el.colourName.textContent = col ? col.label : '';
+  const clay = state.style === 'clay';
+  pressed(el.styleSeg, 'style', state.style);
+  if (el.swatches.dataset.key !== swatchKey()) buildSwatches();
+  el.clayColor.hidden = !clay;
+  if (clay) {
+    pressed(el.swatches, 'hex', state.clayColor);
+    showColour(el.clayColor, state.clayColor);
+    const preset = CLAY_COLORS.find((c) => c.hex === state.clayColor);
+    el.colourName.textContent = preset ? preset.label : state.clayColor;
+  } else {
+    pressed(el.swatches, 'color', state.colorId);
+    const col = m.colors.find((c) => c.id === state.colorId);
+    el.colourName.textContent = col ? col.label : '';
+  }
   el.secAddress.hidden = m.kind !== 'browser';
   if (document.activeElement !== el.urlInput) el.urlInput.value = state.urlText;
   syncViewUI();
@@ -1240,6 +1268,11 @@ window.__mockup = {
   async setColor(id) {
     if (!meta().colors.some((c) => c.id === id)) throw new Error('Unknown colour: ' + id);
     await apply({ colorId: id });
+  },
+  async setStyle(style, clayColor) {
+    if (!STYLES.includes(style)) throw new Error('Unknown style: ' + style);
+    if (clayColor !== undefined && !isHex(clayColor)) throw new Error('Unknown clay colour: ' + clayColor);
+    await apply(clayColor === undefined ? { style } : { style, clayColor: clayColor.toUpperCase() });
   },
   async setFit(mode) {
     if (mode !== 'fill' && mode !== 'fit') throw new Error('Unknown fit: ' + mode);

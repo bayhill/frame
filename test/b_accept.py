@@ -3,7 +3,7 @@ python3 test/b_accept.py [--query debug] [--quick]
 """
 import argparse, base64, io, sys, time
 from playwright.sync_api import sync_playwright
-from PIL import Image
+from PIL import Image, ImageFilter
 from common import READY_BUDGET, launch, new_page, open_app
 
 ap = argparse.ArgumentParser()
@@ -387,6 +387,44 @@ with sync_playwright() as p:
     except Exception as e:
         check('21 caption above the device', False, str(e)[:200])
     ev('__mockup.setCaption("")'); ev("__mockup.setBackground('transparent')"); ev('__mockup.setFormat("auto", 2)'); ev('__mockup.setShadow(true, 1)')
+
+    try:
+        stone, red = (0xCF, 0xCB, 0xC4), (0xC8, 0x55, 0x3D)
+        ev('__mockup.setDevice("iphone")'); ev('__mockup.setView("front")'); ev('__mockup.setShadow(false)'); ev("__mockup.setBackground('transparent')")
+        url = pg.evaluate(f'({FLAT})("#C8553D")')
+        ev(f'__mockup.loadImageFromURL("{url}")'); ev('__mockup.setFit("fill")'); ev('__mockup.setGlare(false)')
+        export = lambda: ev('__mockup.renderToDataURL(800,600)')
+        ref = export()
+        ev('__mockup.setStyle("clay", "#CFCBC4")')
+        st = ev('__mockup.getState()')
+        clay = img(export())
+        px = clay.load()
+        near = lambda p, c, d: max(abs(p[0] - c[0]), abs(p[1] - c[1]), abs(p[2] - c[2])) <= d
+        hits = [(x, y) for y in range(0, 600, 3) for x in range(0, 800, 3) if px[x, y][3] == 255 and near(px[x, y], red, 2)]
+        cx, cy = (sum(h[0] for h in hits) // len(hits), sum(h[1] for h in hits) // len(hits)) if len(hits) >= 100 else (400, 300)
+        screen_ok = len(hits) >= 100 and all(px[x, y][3] == 255 and near(px[x, y], red, 2) for y in range(cy - 2, cy + 3) for x in range(cx - 2, cx + 3))
+        screen = Image.new('L', clay.size, 0)
+        sp = screen.load()
+        for y in range(600):
+            for x in range(800):
+                if near(px[x, y], red, 40): sp[x, y] = 255
+        sp = screen.filter(ImageFilter.MaxFilter(5)).load()
+        off = []
+        for y in range(600):
+            for x in range(800):
+                p = px[x, y]
+                if p[3] != 255 or sp[x, y]: continue
+                s = sum(a * b for a, b in zip(p, stone)) / sum(c * c for c in stone)
+                if not 0.6 <= s <= 1.2 or not near(p, [s * c for c in stone], 4):
+                    off.append(((x, y), p[:3]))
+        same_box = bbox_alpha(clay) == bbox_alpha(img(ref))
+        ev('__mockup.setStyle("real")')
+        back = export() == ref
+        check('22 clay style', (st['style'], st['clayColor']) == ('clay', '#CFCBC4') and screen_ok and not off and same_box and back,
+              (screen_ok, len(off), off[:3], same_box, back))
+    except Exception as e:
+        check('22 clay style', False, str(e)[:200])
+    ev('__mockup.clearImage()')
     print('errors:', errs[:5])
     b.close()
 
