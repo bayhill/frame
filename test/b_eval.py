@@ -1,6 +1,6 @@
 """Engineer B helper: open the page, run JS steps, optionally screenshot.
 
-python3 test/b_eval.py [--query stub] [--shot out.png] [--vp 1440x900] [--scheme dark] 'js expression' ...
+python3 test/b_eval.py [--query debug] [--shot out.png] [--vp 1440x900] [--scheme dark] 'js expression' ...
 Each JS arg is awaited in order and its JSON result printed.
 """
 import argparse, json, os, re

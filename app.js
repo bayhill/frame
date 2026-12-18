@@ -8,22 +8,20 @@ import { makeDemoCanvas, demoKindFor } from './demo.js';
 import * as exporter from './export.js';
 
 // ---------------------------------------------------------------------------
-// Devices module. The stub is used only when asked for with ?stub (development).
+// Devices module.
 // ---------------------------------------------------------------------------
-const params = new URLSearchParams(location.search);
-const usingStub = params.has('stub');
 
 /** Show the stage error state and stop booting. Never resolves. */
 function bootFailed(err, kind) {
   if (typeof window.__frameBootError === 'function') window.__frameBootError(err, kind);
   else console.error('Frame could not start:', err);
-  window.__mockup = { ready: Promise.resolve(false), error: String((err && err.message) || err), usingStub };
+  window.__mockup = { ready: Promise.resolve(false), error: String((err && err.message) || err) };
   return new Promise(() => {});
 }
 
 let devicesModule;
 try {
-  devicesModule = await import(usingStub ? './devices.stub.js' : './devices.js');
+  devicesModule = await import('./devices.js');
   if (!devicesModule.DEVICES || typeof devicesModule.buildDevice !== 'function') throw new Error('devices.js has no DEVICES or buildDevice export.');
 } catch (e) {
   await bootFailed(e, 'models');
@@ -1217,7 +1215,6 @@ async function apply(patch) {
 
 window.__mockup = {
   ready,
-  usingStub,
   devices: DEVICE_ORDER.slice(),
   views: VIEW_ORDER.slice(),
   list: () => ({ devices: DEVICE_ORDER.slice(), views: PRESET_IDS.slice() }),
@@ -1305,7 +1302,6 @@ window.__mockup = {
     copy.shots = shots.map((s) => s.name);
     copy.openBitmaps = shots.filter((s) => s.bitmap).length;
     copy.params = stage.targetParams();
-    copy.usingStub = usingStub;
     return copy;
   }
 };

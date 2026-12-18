@@ -1,5 +1,5 @@
 """Engineer B: automated acceptance checks 1-11 from SPEC 9.2, plus 12-21 for later features.
-python3 test/b_accept.py [--query stub] [--quick]
+python3 test/b_accept.py [--query debug] [--quick]
 """
 import argparse, base64, io, os, re, sys, time
 from playwright.sync_api import sync_playwright
@@ -52,7 +52,6 @@ with sync_playwright() as p:
     dt = time.time() - t0
     ev = lambda js: pg.evaluate(f'(async () => {{ return {js}; }})()')
     check('1 ready <5s, no errors, hosts', dt < 5 and not errs and hosts <= {'cdn.jsdelivr.net', 'localhost:8765'}, f'{dt:.2f}s {sorted(hosts)} {errs[:3]}')
-    print('   usingStub', ev('__mockup.getState().usingStub'))
 
     meta = ev('__mockup.list()')
     devices, views = meta['devices'], meta['views']
