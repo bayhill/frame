@@ -1,6 +1,6 @@
 // Compositing, size guard, PNG download and clipboard (SPEC 8).
 import { drawShadow } from './stage.js';
-import { GRADIENTS, FORMATS } from './views.js';
+import { FORMATS, resolveGradient } from './views.js';
 import { capArea } from './screen.js';
 
 let ctxRef = null; // { stage, getState, toast, showSaveModal }
@@ -34,7 +34,7 @@ function fillBackground(ctx, w, h, bg) {
     ctx.fillRect(0, 0, w, h);
     return;
   }
-  const g = GRADIENTS.find((x) => x.id === bg.gradientId) || GRADIENTS[0];
+  const g = resolveGradient(bg);
   const th = (g.angle * Math.PI) / 180;
   const L = Math.abs(w * Math.sin(th)) + Math.abs(h * Math.cos(th));
   const cx = w / 2, cy = h / 2;

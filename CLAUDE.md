@@ -29,7 +29,7 @@ npm install            # installs three 0.170.0 for local tests
 npm run serve          # http://localhost:8765/index.html
 ```
 Tests use Python Playwright (`pip install playwright pillow && python3 -m playwright install chromium`). Set `CHROME_PATH` to use a specific Chrome; otherwise Playwright's bundled Chromium is used. Start `npm run serve` first.
-- `npm test` (`test/b_accept.py`): 18 acceptance checks (load, alpha, colour accuracy, shadow, framing, landscape, aspect notice, idle, 6400 px export, solid background, automatic device, clean status bar, glare, full-screen Mac window, set as ZIP, double-click on Remove, free orbit after reload, App Store PNG without alpha). Keep at 18/18.
+- `npm test` (`test/b_accept.py`): 19 acceptance checks (load, alpha, colour accuracy, shadow, framing, landscape, aspect notice, idle, 6400 px export, solid background, automatic device, clean status bar, glare, full-screen Mac window, set as ZIP, double-click on Remove, free orbit after reload, App Store PNG without alpha, custom gradient). Keep at 19/19.
 - `npm run shots` (`test/shoot.py`): renders every device x view via `window.__mockup` into `test/out/contact.png` plus `ui.png`. Options: `--devices --views --colors --size WxH --image /path --query stub`.
 - `test/b_eval.py --vp 1280x720 --shot x.png 'js...'`: evaluate JS and screenshot.
 - `test/a/`: device-level preview page and checks. `test/r/`: rendering checks (laptop shadow, edge alpha, tiling, orbit timing, context loss).

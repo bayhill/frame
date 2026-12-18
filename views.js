@@ -64,14 +64,21 @@ export const AUTO_LONG_EDGE = 1600;
 
 export const SOLID_PRESETS = ['#FFFFFF', '#F4F3F0', '#E7E3DA', '#1B1C1E', '#2F5D7C', '#C8553D'];
 
+const GRADIENT_ANGLE = 160;
+
 export const GRADIENTS = [
-  { id: 'mist',  label: 'Mist',  angle: 160, a: '#F4F3F0', b: '#D9DEE2' },
-  { id: 'sand',  label: 'Sand',  angle: 160, a: '#F3E9DA', b: '#E2C9A8' },
-  { id: 'fjord', label: 'Fjord', angle: 160, a: '#DCE8EE', b: '#8FB0C4' },
-  { id: 'moss',  label: 'Moss',  angle: 160, a: '#E4ECE3', b: '#9DB8A0' },
-  { id: 'clay',  label: 'Clay',  angle: 160, a: '#F3D9CF', b: '#D98C73' },
-  { id: 'night', label: 'Night', angle: 160, a: '#2B2E36', b: '#121316' }
+  { id: 'mist',  label: 'Mist',  angle: GRADIENT_ANGLE, a: '#F4F3F0', b: '#D9DEE2' },
+  { id: 'sand',  label: 'Sand',  angle: GRADIENT_ANGLE, a: '#F3E9DA', b: '#E2C9A8' },
+  { id: 'fjord', label: 'Fjord', angle: GRADIENT_ANGLE, a: '#DCE8EE', b: '#8FB0C4' },
+  { id: 'moss',  label: 'Moss',  angle: GRADIENT_ANGLE, a: '#E4ECE3', b: '#9DB8A0' },
+  { id: 'clay',  label: 'Clay',  angle: GRADIENT_ANGLE, a: '#F3D9CF', b: '#D98C73' },
+  { id: 'night', label: 'Night', angle: GRADIENT_ANGLE, a: '#2B2E36', b: '#121316' }
 ];
+
+export function resolveGradient(background) {
+  if (background.gradientId === 'custom') return { angle: GRADIENT_ANGLE, a: background.from, b: background.to };
+  return GRADIENTS.find((g) => g.id === background.gradientId) || GRADIENTS[0];
+}
 
 export function viewParams(viewSet, viewId) {
   const set = VIEWS[viewSet] || VIEWS.slab;

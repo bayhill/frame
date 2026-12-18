@@ -212,7 +212,7 @@ input[type=range]:disabled { opacity: 0.45; }
 .color-input::-webkit-color-swatch-wrapper { padding: 3px; }
 .color-input::-webkit-color-swatch { border: 0; border-radius: 3px; }
 .color-input::-moz-color-swatch { border: 0; border-radius: 3px; }
-.gradients { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.gradients { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
 .grad { aspect-ratio: 1; border-radius: 8px; border: 0; padding: 0; position: relative; box-shadow: inset 0 0 0 1px var(--ring); }
 .grad[aria-pressed="true"]::after { content: ""; position: absolute; inset: -4px; border-radius: 11px; border: 1.5px solid var(--accent); }
 
@@ -416,7 +416,11 @@ input[type=range]:disabled { opacity: 0.45; }
             <input type="color" class="color-input" id="bgColor" aria-label="Custom background colour" value="#f4f3f0">
             <div class="swatches" id="solidSwatches"></div>
           </div>
-          <div class="gradients" id="gradients" hidden></div>
+          <div class="bg-row" id="gradientRow" hidden>
+            <input type="color" class="color-input" id="gradFrom" aria-label="Gradient start colour" value="#f4f3f0">
+            <input type="color" class="color-input" id="gradTo" aria-label="Gradient end colour" value="#d9dee2">
+            <div class="gradients" id="gradients"></div>
+          </div>
         </div>
       </section>
 

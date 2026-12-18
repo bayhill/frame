@@ -1,4 +1,4 @@
-"""Engineer B: automated acceptance checks 1-11 from SPEC 9.2, plus 12-19 for later features.
+"""Engineer B: automated acceptance checks 1-11 from SPEC 9.2, plus 12-20 for later features.
 python3 test/b_accept.py [--query stub] [--quick]
 """
 import argparse, base64, io, os, re, sys, time
@@ -339,6 +339,23 @@ with sync_playwright() as p:
     ev('__mockup.setShadow(true, 1)')
     check('19 App Store sizes download without alpha', bg == 'solid' and locked and same and auto.mode == 'RGBA' and not any(corners),
           (bg, locked, store.mode, store.size, same, auto.mode, corners))
+
+    def bg_corners():
+        im = img(ev('__mockup.renderToDataURL(800, 600)'))
+        return [im.getpixel(xy) for xy in [(0, 0), (799, 0), (0, 599), (799, 599)]]
+    try:
+        ev("__mockup.setBackground({ from: '#3A6B4C', to: '#3A6B4C' })")
+        custom = bg_corners()
+        preview = ev('getComputedStyle(document.getElementById("frameBg")).backgroundImage')
+        ev("__mockup.setBackground({ gradient: 'night' })")
+        night = bg_corners()
+        ok = (all(c == (0x3A, 0x6B, 0x4C, 255) for c in custom) and preview.count('rgb(58, 107, 76)') == 2
+              and max(abs(x - y) for x, y in zip(night[0], (0x2B, 0x2E, 0x36, 255))) <= 2
+              and max(abs(x - y) for x, y in zip(night[3], (0x12, 0x13, 0x16, 255))) <= 2)
+        check('20 custom gradient colours', ok, (custom, preview, night[0], night[3]))
+    except Exception as e:
+        check('20 custom gradient colours', False, str(e)[:200])
+    ev("__mockup.setBackground({ gradient: 'mist' })"); ev("__mockup.setBackground('transparent')")
     print('errors:', errs[:5])
     b.close()
 

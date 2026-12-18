@@ -1,7 +1,7 @@
 // Bootstrap, state store, UI wiring and test hooks.
 import { Stage } from './stage.js';
 import {
-  VIEW_ORDER, VIEW_LABELS, PRESET_IDS, SHADOWS, FORMATS, GRADIENTS, SOLID_PRESETS, AUTO_LONG_EDGE, ORBIT_LIMITS, viewParams
+  VIEW_ORDER, VIEW_LABELS, PRESET_IDS, SHADOWS, FORMATS, GRADIENTS, SOLID_PRESETS, AUTO_LONG_EDGE, ORBIT_LIMITS, viewParams, resolveGradient
 } from './views.js';
 import { composeScreenCanvas, findStatusBar, makeScreenTexture, decodeImage, thumbnail, logicalSize, screenAspect, notchStrip, touchOnly, ACCEPTED_TYPES } from './screen.js';
 import { makeDemoCanvas, demoKindFor } from './demo.js';
@@ -46,7 +46,8 @@ const el = {
   secAddress: $('secAddress'), urlInput: $('urlInput'),
   views: $('views'), resetView: $('resetView'), orient: $('orient'),
   fitSeg: $('fitSeg'), glare: $('glare'), cleanRow: $('cleanRow'), cleanBar: $('cleanBar'),
-  bgSeg: $('bgSeg'), bgNote: $('bgNote'), solidRow: $('solidRow'), bgColor: $('bgColor'), solidSwatches: $('solidSwatches'), gradients: $('gradients'),
+  bgSeg: $('bgSeg'), bgNote: $('bgNote'), solidRow: $('solidRow'), bgColor: $('bgColor'), solidSwatches: $('solidSwatches'),
+  gradientRow: $('gradientRow'), gradFrom: $('gradFrom'), gradTo: $('gradTo'), gradients: $('gradients'),
   shadowOn: $('shadowOn'), shadowStrength: $('shadowStrength'), shadowOut: $('shadowOut'),
   format: $('format'), padding: $('padding'), paddingOut: $('paddingOut'),
   scaleSeg: $('scaleSeg'), sizeLine: $('sizeLine'), downloadBtn: $('downloadBtn'), copyBtn: $('copyBtn'),
@@ -115,7 +116,7 @@ const STORAGE_KEY = 'frame.v1';
 const defaults = () => ({
   deviceId: 'iphone', colorId: DEVICES.iphone.defaultColor, viewId: 'tilt-left', orientation: 'portrait',
   fit: 'fill', glare: false, cleanBar: false,
-  background: { type: 'transparent', color: '#F4F3F0', gradientId: 'mist' },
+  background: { type: 'transparent', color: '#F4F3F0', gradientId: 'mist', from: GRADIENTS[0].a, to: GRADIENTS[0].b },
   shadow: { on: true, intensity: 1 }, format: 'auto', scale: 2, padding: 0.10, urlText: 'yourproduct.com',
   image: null
 });
@@ -139,8 +140,8 @@ function loadPersisted() {
     s.cleanBar = p.cleanBar === true;
     if (p.background && ['transparent', 'solid', 'gradient'].includes(p.background.type)) {
       s.background.type = p.background.type;
-      if (typeof p.background.color === 'string' && /^#[0-9a-f]{6}$/i.test(p.background.color)) s.background.color = p.background.color.toUpperCase();
-      if (GRADIENTS.some((g) => g.id === p.background.gradientId)) s.background.gradientId = p.background.gradientId;
+      for (const key of ['color', 'from', 'to']) if (isHex(p.background[key])) s.background[key] = p.background[key].toUpperCase();
+      if (p.background.gradientId === 'custom' || GRADIENTS.some((g) => g.id === p.background.gradientId)) s.background.gradientId = p.background.gradientId;
     }
     if (p.shadow) s.shadow = { on: p.shadow.on !== false, intensity: clamp(+p.shadow.intensity || 0, 0, 1.5) };
     if (FORMATS.some((f) => f.id === p.format)) s.format = p.format;
@@ -150,6 +151,10 @@ function loadPersisted() {
   } catch (e) { /* storage unavailable */ }
   keepOpaque(s);
   return s;
+}
+
+function isHex(v) {
+  return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 }
 
 function formatOf(id) {
@@ -758,7 +763,7 @@ function buildBackgroundControls() {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'grad';
-    b.style.background = `linear-gradient(${g.angle}deg, ${g.a}, ${g.b})`;
+    b.style.background = cssGradient(g);
     b.title = g.label;
     b.setAttribute('aria-label', `${g.label} gradient`);
     b.dataset.gradient = g.id;
@@ -766,6 +771,11 @@ function buildBackgroundControls() {
     el.gradients.appendChild(b);
   }
   el.bgColor.addEventListener('input', () => setState({ background: { type: 'solid', color: el.bgColor.value.toUpperCase() } }));
+  for (const input of [el.gradFrom, el.gradTo]) {
+    input.addEventListener('input', () => setState({
+      background: { type: 'gradient', gradientId: 'custom', from: el.gradFrom.value.toUpperCase(), to: el.gradTo.value.toUpperCase() }
+    }));
+  }
   el.bgSeg.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-bg]');
     if (b) setState({ background: { type: b.dataset.bg } });
@@ -995,24 +1005,33 @@ function syncSize() {
   el.sizeLine.textContent = txt;
 }
 
+function cssGradient(g) {
+  return `linear-gradient(${g.angle}deg, ${g.a}, ${g.b})`;
+}
+
+function showColour(input, hex) {
+  if (input.value.toUpperCase() !== hex.toUpperCase()) input.value = hex.toLowerCase();
+}
+
 function syncBackground() {
   const bg = state.background;
   const fb = el.frameBg;
+  const gradient = resolveGradient(bg);
   fb.classList.toggle('checker', bg.type === 'transparent');
   if (bg.type === 'solid') fb.style.background = bg.color;
-  else if (bg.type === 'gradient') {
-    const g = GRADIENTS.find((x) => x.id === bg.gradientId) || GRADIENTS[0];
-    fb.style.background = `linear-gradient(${g.angle}deg, ${g.a}, ${g.b})`;
-  } else fb.style.background = '';
+  else if (bg.type === 'gradient') fb.style.background = cssGradient(gradient);
+  else fb.style.background = '';
   pressed(el.bgSeg, 'bg', bg.type);
   const opaque = !!formatOf(state.format).opaque;
   el.bgSeg.querySelector('[data-bg=transparent]').disabled = opaque;
   el.bgNote.hidden = !opaque;
   el.solidRow.hidden = bg.type !== 'solid';
-  el.gradients.hidden = bg.type !== 'gradient';
+  el.gradientRow.hidden = bg.type !== 'gradient';
   pressed(el.solidSwatches, 'hex', bg.color.toUpperCase());
   pressed(el.gradients, 'gradient', bg.gradientId);
-  if (el.bgColor.value.toUpperCase() !== bg.color.toUpperCase()) el.bgColor.value = bg.color.toLowerCase();
+  showColour(el.bgColor, bg.color);
+  showColour(el.gradFrom, gradient.a);
+  showColour(el.gradTo, gradient.b);
 }
 
 function syncShots() {
@@ -1178,8 +1197,9 @@ window.__mockup = {
   async setPadding(p) { await apply({ padding: clamp(+p, 0.04, 0.25) }); },
   async setBackground(spec) {
     if (spec === 'transparent') return apply({ background: { type: 'transparent' } });
-    if (typeof spec === 'string' && /^#[0-9a-f]{6}$/i.test(spec)) return apply({ background: { type: 'solid', color: spec.toUpperCase() } });
+    if (isHex(spec)) return apply({ background: { type: 'solid', color: spec.toUpperCase() } });
     if (spec && spec.gradient && GRADIENTS.some((g) => g.id === spec.gradient)) return apply({ background: { type: 'gradient', gradientId: spec.gradient } });
+    if (spec && isHex(spec.from) && isHex(spec.to)) return apply({ background: { type: 'gradient', gradientId: 'custom', from: spec.from.toUpperCase(), to: spec.to.toUpperCase() } });
     throw new Error('Unknown background: ' + JSON.stringify(spec));
   },
   async setFormat(id, scale = 1) {
