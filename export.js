@@ -1,6 +1,6 @@
 // Compositing, size guard, PNG download and clipboard (SPEC 8).
 import { drawShadow } from './stage.js';
-import { GRADIENTS } from './views.js';
+import { GRADIENTS, FORMATS } from './views.js';
 import { capArea } from './screen.js';
 
 let ctxRef = null; // { stage, getState, toast, showSaveModal }
@@ -100,6 +100,50 @@ function canvasToBlob(canvas) {
   }, 'image/png'));
 }
 
+function pngChunk(type, data) {
+  const bytes = new Uint8Array(12 + data.length);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, data.length);
+  for (let i = 0; i < 4; i++) bytes[4 + i] = type.charCodeAt(i);
+  bytes.set(data, 8);
+  view.setUint32(8 + data.length, crc32(bytes.subarray(4, 8 + data.length)));
+  return bytes;
+}
+
+async function rgbPNG(canvas) {
+  const W = canvas.width, H = canvas.height;
+  const rgba = canvas.getContext('2d').getImageData(0, 0, W, H).data;
+  const rows = new Uint8Array(H * (1 + W * 3));
+  let o = 0;
+  for (let y = 0; y < H; y++) {
+    rows[o++] = 0;
+    for (let i = y * W * 4, end = i + W * 4; i < end; i += 4) {
+      rows[o++] = rgba[i]; rows[o++] = rgba[i + 1]; rows[o++] = rgba[i + 2];
+    }
+  }
+  const deflated = new Uint8Array(await new Response(new Blob([rows]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  const header = new Uint8Array(13);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, W);
+  view.setUint32(4, H);
+  header[8] = 8;
+  header[9] = 2;
+  const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  return new Blob([signature, pngChunk('IHDR', header), pngChunk('IDAT', deflated), pngChunk('IEND', new Uint8Array(0))], { type: 'image/png' });
+}
+
+async function exportBlob(canvas) {
+  const format = FORMATS.find((f) => f.id === ctxRef.getState().format);
+  if (!format || !format.opaque || typeof CompressionStream !== 'function') return canvasToBlob(canvas);
+  try {
+    const blob = await rgbPNG(canvas);
+    canvas.width = canvas.height = 0;
+    return blob;
+  } catch (e) {
+    return canvasToBlob(canvas);
+  }
+}
+
 export function exportFileName(w, h) {
   const st = ctxRef.getState();
   return `mockup-${st.deviceId}-${st.viewId}-${w}x${h}.png`;
@@ -125,7 +169,7 @@ export function setFileName(i, n, name) {
 }
 
 export async function renderPNG(w, h) {
-  return canvasToBlob(await renderComposite(w, h, { silent: true }));
+  return exportBlob(await renderComposite(w, h, { silent: true }));
 }
 
 let crcTable = null;
@@ -194,7 +238,7 @@ export async function downloadPNG(w, h) {
   const canvas = await renderComposite(w, h);
   const W = canvas.width, H = canvas.height;
   const name = exportFileName(W, H);
-  return saveBlob(await canvasToBlob(canvas), name, { w: W, h: H });
+  return saveBlob(await exportBlob(canvas), name, { w: W, h: H });
 }
 
 /** info: what the save modal shows, { w, h } for an image or { count } for a ZIP. */

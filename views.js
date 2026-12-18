@@ -56,8 +56,8 @@ export const FORMATS = [
   { id: '4:3',             label: '4:3 slide',             w: 1600, h: 1200 },
   { id: '1:1',             label: 'Square',                w: 1600, h: 1600 },
   { id: '9:16',            label: 'Story',                 w: 1080, h: 1920 },
-  { id: 'appstore-iphone', label: 'App Store iPhone 6.9"', w: 1320, h: 2868, fixed: true },
-  { id: 'appstore-ipad',   label: 'App Store iPad 13"',    w: 2064, h: 2752, fixed: true }
+  { id: 'appstore-iphone', label: 'App Store iPhone 6.9"', w: 1320, h: 2868, fixed: true, opaque: true },
+  { id: 'appstore-ipad',   label: 'App Store iPad 13"',    w: 2064, h: 2752, fixed: true, opaque: true }
 ];
 
 export const AUTO_LONG_EDGE = 1600;

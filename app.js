@@ -46,7 +46,7 @@ const el = {
   secAddress: $('secAddress'), urlInput: $('urlInput'),
   views: $('views'), resetView: $('resetView'), orient: $('orient'),
   fitSeg: $('fitSeg'), glare: $('glare'), cleanRow: $('cleanRow'), cleanBar: $('cleanBar'),
-  bgSeg: $('bgSeg'), solidRow: $('solidRow'), bgColor: $('bgColor'), solidSwatches: $('solidSwatches'), gradients: $('gradients'),
+  bgSeg: $('bgSeg'), bgNote: $('bgNote'), solidRow: $('solidRow'), bgColor: $('bgColor'), solidSwatches: $('solidSwatches'), gradients: $('gradients'),
   shadowOn: $('shadowOn'), shadowStrength: $('shadowStrength'), shadowOut: $('shadowOut'),
   format: $('format'), padding: $('padding'), paddingOut: $('paddingOut'),
   scaleSeg: $('scaleSeg'), sizeLine: $('sizeLine'), downloadBtn: $('downloadBtn'), copyBtn: $('copyBtn'),
@@ -148,7 +148,16 @@ function loadPersisted() {
     if (typeof p.padding === 'number') s.padding = clamp(p.padding, 0.04, 0.25);
     if (typeof p.urlText === 'string') s.urlText = p.urlText.slice(0, 40);
   } catch (e) { /* storage unavailable */ }
+  keepOpaque(s);
   return s;
+}
+
+function formatOf(id) {
+  return FORMATS.find((f) => f.id === id) || FORMATS[0];
+}
+
+function keepOpaque(s) {
+  if (formatOf(s.format).opaque && s.background.type === 'transparent') s.background.type = 'solid';
 }
 
 let persistTimer = 0;
@@ -344,7 +353,7 @@ function computeTarget({ keepOrbit = false } = {}) {
     orientAngle: effOrientation() === 'landscape' ? 90 : 0,
     padding: Math.max(state.padding, preset.pad)
   };
-  const fmt = FORMATS.find((f) => f.id === state.format) || FORMATS[0];
+  const fmt = formatOf(state.format);
   t.frameAspect = fmt.id === 'auto' ? stage.computeAutoAspect(t) : fmt.w / fmt.h;
   return t;
 }
@@ -360,7 +369,7 @@ function retarget({ animate = true, keepOrbit = false, tweenKeys } = {}) {
 }
 
 function outputSize() {
-  const fmt = FORMATS.find((f) => f.id === state.format) || FORMATS[0];
+  const fmt = formatOf(state.format);
   if (fmt.fixed) return { w: fmt.w, h: fmt.h };
   const s = state.scale;
   if (fmt.id === 'auto') {
@@ -381,6 +390,7 @@ async function setState(patch, { animate = true } = {}) {
   if (patch.background) patch = { ...patch, background: { ...state.background, ...patch.background } };
   if (patch.shadow) patch = { ...patch, shadow: { ...state.shadow, ...patch.shadow } };
   Object.assign(state, patch);
+  keepOpaque(state);
 
   const deviceChanged = 'deviceId' in patch && patch.deviceId !== prev.deviceId;
   if (deviceChanged) for (const s of shots) delete s.orientation;
@@ -859,7 +869,7 @@ function nudgeOrbit() {
   stage.setShadow({ on: state.shadow.on, intensity: state.shadow.intensity, ...spec });
   const t = computeTarget();
   t.az += t.az > lim - 20 ? -20 : 20;
-  const fmt = FORMATS.find((f) => f.id === state.format) || FORMATS[0];
+  const fmt = formatOf(state.format);
   if (fmt.id === 'auto') t.frameAspect = stage.computeAutoAspect(t);
   stage.setTarget(t, { animate: true, free: true });
   el.hint.classList.add('gone');
@@ -874,7 +884,7 @@ let busy = false;
 let exportFocus = null;
 function syncExportButtons() {
   for (const b of [el.downloadBtn, el.copyBtn, el.downloadAllBtn]) b.disabled = busy || glLost;
-  const fixed = !!(FORMATS.find((f) => f.id === state.format) || FORMATS[0]).fixed;
+  const fixed = !!formatOf(state.format).fixed;
   el.scaleSeg.querySelectorAll('button').forEach((b) => { b.disabled = busy || fixed; });
 }
 const buttonLabel = (btn) => (btn === el.downloadBtn ? 'Download PNG' : btn === el.copyBtn ? 'Copy image' : `Download all ${shots.length} as ZIP`);
@@ -995,6 +1005,9 @@ function syncBackground() {
     fb.style.background = `linear-gradient(${g.angle}deg, ${g.a}, ${g.b})`;
   } else fb.style.background = '';
   pressed(el.bgSeg, 'bg', bg.type);
+  const opaque = !!formatOf(state.format).opaque;
+  el.bgSeg.querySelector('[data-bg=transparent]').disabled = opaque;
+  el.bgNote.hidden = !opaque;
   el.solidRow.hidden = bg.type !== 'solid';
   el.gradients.hidden = bg.type !== 'gradient';
   pressed(el.solidSwatches, 'hex', bg.color.toUpperCase());
@@ -1063,8 +1076,7 @@ function syncUI() {
   el.padding.value = pad;
   el.paddingOut.textContent = `${pad}%`;
   setFill(el.padding);
-  const fmt = FORMATS.find((f) => f.id === state.format);
-  pressed(el.scaleSeg, 'scale', fmt && fmt.fixed ? 1 : state.scale);
+  pressed(el.scaleSeg, 'scale', formatOf(state.format).fixed ? 1 : state.scale);
   syncExportButtons();
   syncShots();
   el.dropzone.hidden = !!state.image;

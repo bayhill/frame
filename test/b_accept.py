@@ -1,4 +1,4 @@
-"""Engineer B: automated acceptance checks 1-11 from SPEC 9.2, plus 12-18 for later features.
+"""Engineer B: automated acceptance checks 1-11 from SPEC 9.2, plus 12-19 for later features.
 python3 test/b_accept.py [--query stub] [--quick]
 """
 import argparse, base64, io, os, re, sys, time
@@ -321,6 +321,24 @@ with sync_playwright() as p:
     st = ev('__mockup.getState()')
     check('18 free orbit comes back as its view after reload', (st['viewId'], st['lastPreset']) == ('isometric', 'isometric'), (st['viewId'], st['lastPreset']))
     ev('__mockup.setView("front")'); ev('__mockup.setShadow(true, 1)')
+
+    def download():
+        with pg.expect_download(timeout=120000) as dl:
+            pg.click('#downloadBtn')
+        pg.wait_for_function('() => !document.getElementById("downloadBtn").disabled')
+        return Image.open(dl.value.path())
+    ev('__mockup.setFormat("appstore-iphone", 1)'); ev("__mockup.setBackground('transparent')")
+    bg = ev('__mockup.getState().background.type')
+    locked = ev('document.querySelector("#bgSeg [data-bg=transparent]").disabled')
+    store = download()
+    ref = img(ev('__mockup.renderToDataURL(1320, 2868)')).convert('RGB')
+    same = store.mode == 'RGB' and store.size == (1320, 2868) and ImageChops.difference(store.convert('RGB'), ref).getbbox() is None
+    ev('__mockup.setFormat("auto", 1)'); ev("__mockup.setBackground('transparent')"); ev('__mockup.setShadow(false)')
+    auto = download()
+    corners = [auto.convert('RGBA').getpixel(xy)[3] for xy in [(0, 0), (auto.size[0] - 1, 0), (0, auto.size[1] - 1), (auto.size[0] - 1, auto.size[1] - 1)]]
+    ev('__mockup.setShadow(true, 1)')
+    check('19 App Store sizes download without alpha', bg == 'solid' and locked and same and auto.mode == 'RGBA' and not any(corners),
+          (bg, locked, store.mode, store.size, same, auto.mode, corners))
     print('errors:', errs[:5])
     b.close()
 

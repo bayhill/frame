@@ -18,7 +18,7 @@ Browser tool that puts a screenshot onto a realistic 3D device (iPhone, Android,
 - `devices.js`: `DEVICES`, `DEVICE_ORDER`, `buildDevice(id, {colorId, screenTexture, urlText})`. Contract in SPEC.md section 2: mm units, centred at origin, screen faces +Z, UV v=1 at top. Screen glare is a shader patch (`addGlass`) on the screen, border and island or notch that mirrors the `STUDIO` cards plus glass-only `panels`; off adds nothing to the pixels.
 - `screen.js`: fill/fit, letterbox colour, landscape pre-rotation, texture resolution, status bar detection and cleaning (`findStatusBar`), black strip above full-screen Mac windows (`notchStrip`).
 - `demo.js`: built-in "Palette" demo screenshots per device.
-- `export.js`: compositing, size guards (16.7 MP on touch devices), PNG download, set download as a store-only ZIP, clipboard copy.
+- `export.js`: compositing, size guards (16.7 MP on touch devices), PNG download (RGB without alpha for the App Store formats), set download as a store-only ZIP, clipboard copy.
 - `SPEC.md`: original architecture spec (sections 4, 4.2, the glare overlay and the laptop rows of 5.1 are superseded by the code: studio env, two-plane ground shadow, reflected glare, laptop fov 12 to 16).
 - `REVIEW.md`: design/engineering review; P0 and P1 items are done, see "Open items" below for what is left.
 - `docs/renders/`: reference renders of the current state.
@@ -29,7 +29,7 @@ npm install            # installs three 0.170.0 for local tests
 npm run serve          # http://localhost:8765/index.html
 ```
 Tests use Python Playwright (`pip install playwright pillow && python3 -m playwright install chromium`). Set `CHROME_PATH` to use a specific Chrome; otherwise Playwright's bundled Chromium is used. Start `npm run serve` first.
-- `npm test` (`test/b_accept.py`): 17 acceptance checks (load, alpha, colour accuracy, shadow, framing, landscape, aspect notice, idle, 6400 px export, solid background, automatic device, clean status bar, glare, full-screen Mac window, set as ZIP, double-click on Remove, free orbit after reload). Keep at 17/17.
+- `npm test` (`test/b_accept.py`): 18 acceptance checks (load, alpha, colour accuracy, shadow, framing, landscape, aspect notice, idle, 6400 px export, solid background, automatic device, clean status bar, glare, full-screen Mac window, set as ZIP, double-click on Remove, free orbit after reload, App Store PNG without alpha). Keep at 18/18.
 - `npm run shots` (`test/shoot.py`): renders every device x view via `window.__mockup` into `test/out/contact.png` plus `ui.png`. Options: `--devices --views --colors --size WxH --image /path --query stub`.
 - `test/b_eval.py --vp 1280x720 --shot x.png 'js...'`: evaluate JS and screenshot.
 - `test/a/`: device-level preview page and checks. `test/r/`: rendering checks (laptop shadow, edge alpha, tiling, orbit timing, context loss).
