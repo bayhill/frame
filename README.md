@@ -25,7 +25,7 @@ Drop in a screenshot, pick a device and a view, export a high-resolution PNG of 
 npm install
 npm run serve
 ```
-Open http://localhost:8765/index.html. No build step: edit the `.js` files and reload.
+Open http://localhost:8765/. No build step: edit the `.js` files and reload.
 
 ## Publishing
 A push to `main` publishes the page to GitHub Pages once the tests pass (the `pages` job in `.github/workflows/test.yml`). Pages has to be switched on once: Settings, Pages, Source: GitHub Actions. Until then the job is skipped.

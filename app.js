@@ -852,7 +852,8 @@ function applyUrlLook(opts) {
 function shareLook() {
   const code = lookCode();
   const embedded = exporter.isEmbedded();
-  const text = embedded ? code : `${location.href.split('#')[0]}#look=${code}`;
+  const page = location.href.split('#')[0].replace(/^(https?:.*\/)index\.html(?=$|\?)/, '$1');
+  const text = embedded ? code : `${page}#look=${code}`;
   let copied;
   try { copied = navigator.clipboard.writeText(text); } catch (e) { copied = Promise.reject(e); }
   copied.then(
