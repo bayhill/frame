@@ -6,7 +6,15 @@
 <title>Frame: device mockups</title>
 <meta name="description" content="Put a screenshot on a realistic 3D device and export a high-resolution PNG, free and entirely in your browser.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231B1C1E'/%3E%3Crect x='12' y='8.5' width='8' height='15' rx='2.2' fill='none' stroke='%23FFFFFF' stroke-width='1.5'/%3E%3Crect x='14.5' y='10.4' width='3' height='1' rx='0.5' fill='%23FFFFFF'/%3E%3C/svg%3E">
-<meta name="claude:search" content="A device mockup generator: drop in a screenshot, pick an iPhone, Android phone, iPad, MacBook or browser window, choose a straight, angled, isometric or floating view, and export a high-resolution PNG. Realistic 3D devices rendered in the browser with soft shadows, transparent or coloured backgrounds and copy to clipboard.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Frame: device mockups">
+<meta property="og:description" content="Put a screenshot on a realistic 3D device and export a high-resolution PNG, free and entirely in your browser.">
+<meta property="og:url" content="https://bayhill.github.io/frame/">
+<meta property="og:image" content="https://bayhill.github.io/frame/docs/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="An orange phone lying at an angle with a colour palette app on its screen.">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="color-scheme" content="light dark">
 <script type="importmap">
 { "imports": {
@@ -77,6 +85,9 @@ button { cursor: pointer; }
 /* ---------- sections ---------- */
 .sec { padding: 14px 0 14px; border-bottom: 1px solid var(--line); }
 .sec:last-child { border-bottom: 0; }
+.legal { padding: 12px 0 6px; font-size: 11px; line-height: 1.5; color: var(--text-2); }
+.legal a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.legal a:hover { color: var(--text); }
 .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; margin-bottom: 8px; }
 .sec-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .label { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
@@ -479,6 +490,7 @@ input[type=range]:disabled { opacity: 0.45; }
           </div>
         </div>
       </section>
+      <p class="legal">Frame is an independent project, not affiliated with or endorsed by Apple, Google or any device maker. The devices are simplified illustrations made for mockups, not exact replicas, and carry no logos. iPhone, iPad, MacBook and App Store are trademarks of Apple Inc. Android and Google Play are trademarks of Google LLC. <a href="https://github.com/bayhill/frame" target="_blank" rel="noopener">Source on GitHub</a>.</p>
     </div>
 
     <div class="export" role="group" aria-labelledby="l-export">

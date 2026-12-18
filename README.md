@@ -2,6 +2,8 @@
 
 Drop in a screenshot, pick a device and a view, export a high-resolution PNG of a realistic 3D device mockup. Free, runs entirely in the browser.
 
+**[Open Frame](https://bayhill.github.io/frame/)**
+
 ![All devices and views](docs/renders/all-devices-all-views.png)
 
 - Devices: iPhone, Android phone, iPad, MacBook, browser window, each in several finishes
@@ -25,11 +27,14 @@ npm run serve
 ```
 Open http://localhost:8765/index.html. No build step: edit the `.js` files and reload.
 
+## Publishing
+A push to `main` publishes the page to GitHub Pages once the tests pass (the `pages` job in `.github/workflows/test.yml`). Pages has to be switched on once: Settings, Pages, Source: GitHub Actions. Until then the job is skipped.
+
 ## Command line
 Turn screenshots into mockups without opening the page, for scripts and CI. The tool runs the same page in headless Chrome, so the files match what the Download button saves. It needs Google Chrome installed (or `CHROME_PATH` set to a Chrome or Chromium) and `npm install` in this folder; `npm link` once makes it available as `frame`.
 ```
 node bin/frame.mjs shots/*.png --device iphone --view floating --out mockups
-node bin/frame.mjs home.png settings.png --look 'https://.../index.html#look=v1.…' --format store-set
+node bin/frame.mjs home.png settings.png --look 'https://bayhill.github.io/frame/#look=v1.…' --format store-set
 node bin/frame.mjs shots/*.png --captions captions.txt --background mist --format appstore-iphone
 ```
 Screenshots given together form one set and share one look. A look link copied from the page sets everything first; the other options override it. `--captions` takes one caption per line, in the order of the images. Without `--device` or a look, the device that fits the first screenshot is used. `--software` renders without a GPU. `node bin/frame.mjs --help` lists every option and value.
@@ -50,4 +55,5 @@ See `test/README.md` for the other scripts and `CLAUDE.md` for architecture and 
 ## Licence
 MIT, see [LICENSE](LICENSE).
 
-Frame is an independent project, not affiliated with Apple, Google or any device maker. Device names are used only to describe the mockups.
+## Trademarks
+Frame is an independent project, not affiliated with or endorsed by Apple, Google or any device maker. The devices are simplified illustrations made for mockups, not exact replicas, and carry no logos. Device and finish names are used only to describe the mockups. iPhone, iPad, MacBook and App Store are trademarks of Apple Inc. Android and Google Play are trademarks of Google LLC. All other product names belong to their owners.

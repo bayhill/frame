@@ -151,14 +151,6 @@ export function exportFileName(w, h) {
   return `mockup-${st.deviceId}-${st.viewId}-${w}x${h}.png`;
 }
 
-// Hosted-artifact downloads capability (claude.ai). Resolves to null outside claude.ai or when unavailable.
-let dlRef = null;
-const dlReady = (async () => {
-  try { if (window.claude && typeof window.claude.use === 'function') dlRef = await window.claude.use('downloads'); }
-  catch (e) { dlRef = null; }
-  return dlRef;
-})();
-
 export function isEmbedded() {
   try { return window.self !== window.top; } catch (e) { return true; }
 }
@@ -232,8 +224,8 @@ export async function downloadSet(files, reduced = null, prefix = 'mockups') {
 
 /**
  * Renders and saves a PNG. Throws on render failure so the caller can show EXPORT_FAILED.
- * Order: hosted downloads capability, then a normal <a download> at top level, then
- * (in any embedded frame) the save modal, which offers a real download link and Copy.
+ * At top level this is a normal <a download>; in an embedded frame it is the save modal,
+ * which offers a real download link and Copy.
  */
 export async function downloadPNG(w, h) {
   const canvas = await renderComposite(w, h);
@@ -244,19 +236,6 @@ export async function downloadPNG(w, h) {
 
 /** info: what the save modal shows, { w, h } for an image or { count } for a ZIP. */
 async function saveBlob(blob, name, info, note = '') {
-  await dlReady;
-  if (dlRef) {
-    try {
-      await dlRef.save({ filename: name, data: blob });
-      ctxRef.toast(`Saved ${name}.${note}`);
-      return name;
-    } catch (e) {
-      const code = e && e.code;
-      if (code === 'declined') { ctxRef.toast('Download cancelled.'); return null; }
-      if (code === 'rate_limited') { ctxRef.toast('A save is already waiting for confirmation.'); return null; }
-      // anything else: fall through to the browser path / save modal
-    }
-  }
   const url = URL.createObjectURL(blob);
   if (isEmbedded() && ctxRef.showSaveModal) {
     // A programmatic click inside a sandboxed frame is often refused silently, and after a long

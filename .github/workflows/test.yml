@@ -27,3 +27,48 @@ jobs:
           timeout 30 sh -c 'until curl -sf http://localhost:8765/index.html > /dev/null; do sleep 1; done'
       - run: npm test
       - run: npm run test:cli
+
+  site:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: read
+    outputs:
+      live: ${{ steps.check.outputs.live }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then
+            echo "live=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::GitHub Pages is not switched on for this repository, so nothing was published."
+          fi
+
+  pages:
+    needs: [acceptance, site]
+    if: needs.site.outputs.live == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect the site
+        run: |
+          mkdir -p _site/docs
+          cp index.html *.js LICENSE _site/
+          cp docs/social.png _site/docs/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v5
