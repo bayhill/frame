@@ -425,6 +425,40 @@ with sync_playwright() as p:
     except Exception as e:
         check('22 clay style', False, str(e)[:200])
     ev('__mockup.clearImage()')
+
+    try:
+        look_keys = ['deviceId', 'colorId', 'style', 'clayColor', 'viewId', 'orientation', 'fit', 'glare', 'cleanBar',
+                     'background', 'shadow', 'format', 'scale', 'padding', 'urlText', 'captionTone']
+        ev('__mockup.setDevice("ipad")'); ev('__mockup.setStyle("clay", "#7A4FD1")'); ev('__mockup.setView("hero")')
+        ev('__mockup.setOrientation("landscape")'); ev("__mockup.setBackground({ from: '#1F3A5C', to: '#E8D5B0' })")
+        ev('__mockup.setShadow(true, 0.5)'); ev('__mockup.setPadding(0.2)'); ev('__mockup.setFormat("4:3", 4)')
+        want = ev('__mockup.getState()')
+        link = ev("location.href.split('#')[0] + '#look=' + __mockup.lookCode()")
+        fresh = new_page(b)
+        fresh.on('console', lambda m: errs.append('fresh: ' + m.text) if m.type == 'error' else None)
+        fresh.goto(link)
+        fresh.wait_for_function('window.__mockup && window.__mockup.ready', timeout=30000)
+        fresh.evaluate('window.__mockup.ready')
+        got = fresh.evaluate('__mockup.getState()')
+        differ = [k for k in look_keys if got[k] != want[k]]
+        hash_gone = fresh.evaluate('location.hash') == ''
+        ev('__mockup.setOrbit(33, 21)')
+        orbit_link = ev("location.href.split('#')[0] + '#look=' + __mockup.lookCode()")
+        fresh.evaluate('u => { location.hash = u.split("#")[1]; }', orbit_link)
+        fresh.wait_for_function('() => __mockup.getState().viewId === "free" && location.hash === ""')
+        p = fresh.evaluate('__mockup.getState().params')
+        orbit = abs(p['az'] - 33) < 0.1 and abs(p['el'] - 21) < 0.1
+        fresh.context.close()
+        before = ev('__mockup.getState()'); before.pop('frameCount')
+        n_errs = len(errs)
+        rejected = [ev('__mockup.applyLook("v1.garbage")'), ev('__mockup.applyLook("nonsense")')]
+        after = ev('__mockup.getState()'); after.pop('frameCount')
+        check('23 shareable look link', not differ and hash_gone and orbit and rejected == [False, False] and before == after and len(errs) == n_errs,
+              (differ, hash_gone, (round(p['az'], 2), round(p['el'], 2)), rejected, before == after, errs[n_errs:]))
+    except Exception as e:
+        check('23 shareable look link', False, str(e)[:200])
+    ev('__mockup.setStyle("real")'); ev('__mockup.setDevice("iphone")'); ev('__mockup.setView("front")'); ev('__mockup.setFormat("auto", 2)')
+    ev('__mockup.setPadding(0.10)'); ev('__mockup.setShadow(true, 1)'); ev("__mockup.setBackground({ gradient: 'mist' })"); ev("__mockup.setBackground('transparent')")
     print('errors:', errs[:5])
     b.close()
 

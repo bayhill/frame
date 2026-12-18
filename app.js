@@ -52,7 +52,7 @@ const el = {
   scaleSeg: $('scaleSeg'), sizeLine: $('sizeLine'), downloadBtn: $('downloadBtn'), copyBtn: $('copyBtn'),
   dropOverlay: $('dropOverlay'), toast: $('toast'), progress: $('progress'),
   saveModal: $('saveModal'), saveImg: $('saveImg'), saveClose: $('saveClose'), saveLink: $('saveLink'),
-  saveCopy: $('saveCopy'), saveMeta: $('saveMeta'), saveHint: $('saveHint'),
+  saveCopy: $('saveCopy'), saveMeta: $('saveMeta'), saveHint: $('saveHint'), saveText: $('saveText'), shareBtn: $('shareBtn'),
   pasteKey: $('pasteKey'), pasteHint: $('pasteHint'), stageError: $('stageError')
 };
 
@@ -121,38 +121,54 @@ const defaults = () => ({
   caption: '', captionTone: 'auto', image: null
 });
 
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+function validPatch(p, deviceId) {
+  const out = {};
+  if (!isObject(p)) return out;
+  if (DEVICE_ORDER.includes(p.deviceId)) out.deviceId = p.deviceId;
+  const m = DEVICES[out.deviceId || deviceId];
+  if (m.colors.some((c) => c.id === p.colorId)) out.colorId = p.colorId;
+  else if (out.deviceId) out.colorId = m.defaultColor;
+  if (STYLES.includes(p.style)) out.style = p.style;
+  if (isHex(p.clayColor)) out.clayColor = p.clayColor.toUpperCase();
+  if (PRESET_IDS.includes(p.viewId)) out.viewId = p.viewId;
+  else if (p.viewId === 'free' && PRESET_IDS.includes(p.lastPreset)) {
+    out.viewId = p.lastPreset;
+    if (isObject(p.orbit) && Number.isFinite(p.orbit.az) && Number.isFinite(p.orbit.el)) out.orbit = { az: p.orbit.az, el: p.orbit.el };
+  }
+  if (p.orientation === 'portrait' || p.orientation === 'landscape') out.orientation = p.orientation;
+  if (p.fit === 'fill' || p.fit === 'fit') out.fit = p.fit;
+  if (typeof p.glare === 'boolean') out.glare = p.glare;
+  if (typeof p.cleanBar === 'boolean') out.cleanBar = p.cleanBar;
+  if (isObject(p.background)) {
+    const bg = p.background, b = {};
+    if (['transparent', 'solid', 'gradient'].includes(bg.type)) b.type = bg.type;
+    for (const key of ['color', 'from', 'to']) if (isHex(bg[key])) b[key] = bg[key].toUpperCase();
+    if (bg.gradientId === 'custom' || GRADIENTS.some((g) => g.id === bg.gradientId)) b.gradientId = bg.gradientId;
+    if (Object.keys(b).length) out.background = b;
+  }
+  if (isObject(p.shadow)) {
+    const sh = {};
+    if (typeof p.shadow.on === 'boolean') sh.on = p.shadow.on;
+    if (Number.isFinite(p.shadow.intensity)) sh.intensity = clamp(p.shadow.intensity, 0, 1.5);
+    if (Object.keys(sh).length) out.shadow = sh;
+  }
+  if (FORMATS.some((f) => f.id === p.format)) out.format = p.format;
+  if ([1, 2, 4].includes(p.scale)) out.scale = p.scale;
+  if (Number.isFinite(p.padding)) out.padding = clamp(p.padding, 0.04, 0.25);
+  if (typeof p.urlText === 'string') out.urlText = p.urlText.slice(0, 40);
+  if (typeof p.caption === 'string') out.caption = p.caption.slice(0, CAPTION.maxLength);
+  if (CAPTION_TONES.includes(p.captionTone)) out.captionTone = p.captionTone;
+  return out;
+}
+
 function loadPersisted() {
   const s = defaults();
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return s;
-    const p = JSON.parse(raw);
-    if (p && DEVICES[p.deviceId]) {
-      s.deviceId = p.deviceId;
-      const meta = DEVICES[p.deviceId];
-      s.colorId = meta.colors.some((c) => c.id === p.colorId) ? p.colorId : meta.defaultColor;
-    }
-    if (STYLES.includes(p.style)) s.style = p.style;
-    if (isHex(p.clayColor)) s.clayColor = p.clayColor.toUpperCase();
-    if (PRESET_IDS.includes(p.viewId)) s.viewId = p.viewId;
-    else if (p.viewId === 'free' && PRESET_IDS.includes(p.lastPreset)) s.viewId = p.lastPreset;
-    if (p.orientation === 'portrait' || p.orientation === 'landscape') s.orientation = p.orientation;
-    if (p.fit === 'fill' || p.fit === 'fit') s.fit = p.fit;
-    s.glare = !!p.glare;
-    s.cleanBar = p.cleanBar === true;
-    if (p.background && ['transparent', 'solid', 'gradient'].includes(p.background.type)) {
-      s.background.type = p.background.type;
-      for (const key of ['color', 'from', 'to']) if (isHex(p.background[key])) s.background[key] = p.background[key].toUpperCase();
-      if (p.background.gradientId === 'custom' || GRADIENTS.some((g) => g.id === p.background.gradientId)) s.background.gradientId = p.background.gradientId;
-    }
-    if (p.shadow) s.shadow = { on: p.shadow.on !== false, intensity: clamp(+p.shadow.intensity || 0, 0, 1.5) };
-    if (FORMATS.some((f) => f.id === p.format)) s.format = p.format;
-    if ([1, 2, 4].includes(p.scale)) s.scale = p.scale;
-    if (typeof p.padding === 'number') s.padding = clamp(p.padding, 0.04, 0.25);
-    if (typeof p.urlText === 'string') s.urlText = p.urlText.slice(0, 40);
-    if (typeof p.caption === 'string') s.caption = p.caption.slice(0, CAPTION.maxLength);
-    if (CAPTION_TONES.includes(p.captionTone)) s.captionTone = p.captionTone;
-  } catch (e) { /* storage unavailable */ }
+  let stored = null;
+  try { stored = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch (e) { stored = null; }
+  const { orbit, background, shadow, ...patch } = validPatch(stored, s.deviceId);
+  Object.assign(s, patch, { background: { ...s.background, ...background }, shadow: { ...s.shadow, ...shadow } });
   keepOpaque(s);
   return s;
 }
@@ -219,18 +235,33 @@ el.gl.addEventListener('webglcontextrestored', () => { glLost = false; syncExpor
 let saveBlob = null;
 let saveReturnFocus = null;
 /** count: set when the file is a ZIP of that many images, which has no preview and cannot be copied. */
+function openSaveModal(focus) {
+  saveReturnFocus = document.activeElement === document.body ? exportFocus : document.activeElement;
+  el.saveModal.hidden = false;
+  focus.focus();
+}
 function showSaveModal({ url, blob, name, w, h, count = 0 }) {
   saveBlob = blob;
-  saveReturnFocus = document.activeElement === document.body ? exportFocus : document.activeElement;
   el.saveImg.hidden = el.saveCopy.hidden = el.saveHint.hidden = !!count;
+  el.saveLink.hidden = false;
+  el.saveText.hidden = true;
   el.saveTitle.textContent = count ? 'Your images are ready' : 'Your image is ready';
   el.saveLink.textContent = count ? 'Download ZIP' : 'Download PNG';
   if (!count) el.saveImg.src = url;
   el.saveLink.href = url;
   el.saveLink.download = name;
   el.saveMeta.textContent = count ? `${name} · ${count} images` : `${name} · ${w} × ${h} px`;
-  el.saveModal.hidden = false;
-  el.saveLink.focus();
+  openSaveModal(el.saveLink);
+}
+function showLookModal(text, embedded) {
+  saveBlob = null;
+  el.saveImg.hidden = el.saveLink.hidden = el.saveCopy.hidden = el.saveHint.hidden = true;
+  el.saveText.hidden = false;
+  el.saveTitle.textContent = embedded ? 'Code for this look' : 'Link to this look';
+  el.saveMeta.textContent = embedded ? 'Copy the code and paste it into Frame to apply the look.' : 'Copy the link. It carries the look, not your screenshot.';
+  el.saveText.value = text;
+  openSaveModal(el.saveText);
+  el.saveText.select();
 }
 function closeSaveModal() {
   if (el.saveModal.hidden) return;
@@ -251,7 +282,7 @@ el.saveModal.addEventListener('click', (e) => { if (e.target === el.saveModal) c
 el.saveCopy.addEventListener('click', () => { if (saveBlob) exporter.copyBlob(saveBlob); });
 el.saveModal.addEventListener('keydown', (e) => {
   if (e.key !== 'Tab') return;
-  const f = [el.saveClose, el.saveLink, el.saveCopy].filter((x) => !x.hidden);
+  const f = [el.saveClose, el.saveText, el.saveLink, el.saveCopy].filter((x) => !x.hidden);
   const i = f.indexOf(document.activeElement);
   if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
   else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
@@ -473,14 +504,17 @@ async function setState(patch, { animate = true } = {}) {
     retarget({ animate: !reduce, tweenKeys: ['frameAspect'] });
     if (!reduce) requestAnimationFrame(() => el.stage.classList.remove('dip'));
     else el.stage.classList.remove('dip');
-  } else if (state.style !== prev.style) {
-    buildCurrentDevice();
   } else {
-    if (device && state.colorId !== prev.colorId) device.setColor(state.colorId);
-    if (device && state.clayColor !== prev.clayColor) device.setClayColor(state.clayColor);
-    if (device && state.glare !== prev.glare) device.setGlare(!!state.glare);
+    const rebuild = state.style !== prev.style;
+    if (rebuild) buildCurrentDevice();
+    else if (device) {
+      if (state.colorId !== prev.colorId) device.setColor(state.colorId);
+      if (state.clayColor !== prev.clayColor) device.setClayColor(state.clayColor);
+      if (state.glare !== prev.glare) device.setGlare(!!state.glare);
+      if (state.urlText !== prev.urlText && device.setUrlText) device.setUrlText(state.urlText);
+    }
     const reTex = 'image' in patch || state.fit !== prev.fit || state.cleanBar !== prev.cleanBar || effOrientationOf(prev) !== effOrientation();
-    if (reTex) recomposeScreen();
+    if (reTex && !rebuild) recomposeScreen();
     const needsRetarget = ['viewId', 'orientation', 'padding', 'format', 'image', 'shadow'].some((k) => k in patch) || reTex;
     if (needsRetarget) retarget({ animate });
     else stage.invalidate();
@@ -605,9 +639,10 @@ async function loadBlob(blob, name = 'Screenshot') {
  */
 let editing = false;
 const canEdit = () => !busy && !editing;
+const STILL_WORKING = 'Still working on the last step. Try again in a moment.';
 async function addFiles(files, mode) {
   if (!files.length) return;
-  if (!canEdit()) { toast('Still working on the last step. Try again in a moment.'); return; }
+  if (!canEdit()) { toast(STILL_WORKING); return; }
   editing = true;
   try {
     const replaced = mode === 'replace' && state.image ? state.image : null;
@@ -734,13 +769,78 @@ window.addEventListener('drop', (e) => {
 window.addEventListener('paste', (e) => {
   const items = Array.from((e.clipboardData && e.clipboardData.items) || []);
   const img = items.find((i) => i.kind === 'file' && i.type.startsWith('image/'));
-  if (!img) return;
+  if (!img) {
+    const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+    if (decodeLook(text)) { e.preventDefault(); applyLook(text); }
+    return;
+  }
   e.preventDefault();
   const f = img.getAsFile();
   const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
   f.shotName = f.name && f.name !== 'image.png' ? f.name : `Pasted image.${ext}`;
   addFiles([f], incomingMode(1));
 });
+
+const LOOK_KEYS = ['deviceId', 'colorId', 'style', 'clayColor', 'viewId', 'orientation', 'fit', 'glare', 'cleanBar', 'background', 'shadow', 'format', 'scale', 'padding', 'urlText', 'captionTone'];
+const LOOK_CODE = /(?:^|#look=)v1\.([\w-]+)$/;
+const round2 = (v) => Math.round(v * 100) / 100;
+
+function lookCode() {
+  const look = Object.fromEntries(LOOK_KEYS.map((k) => [k, state[k]]));
+  if (state.viewId === 'free') {
+    const { az, el: elev } = stage.targetParams();
+    Object.assign(look, { lastPreset: state.lastPreset, orbit: { az: round2(az), el: round2(elev) } });
+  }
+  const bytes = new TextEncoder().encode(JSON.stringify(look));
+  return 'v1.' + btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeLook(text) {
+  const m = LOOK_CODE.exec(String(text || '').trim());
+  if (!m) return null;
+  try {
+    const bytes = Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    const look = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    return isObject(look) ? look : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function applyLook(text, { animate = true } = {}) {
+  const { caption, orbit, ...patch } = validPatch(decodeLook(text), state.deviceId);
+  if (!Object.keys(patch).length) return false;
+  if (!canEdit()) { toast(STILL_WORKING); return false; }
+  editing = true;
+  try {
+    if ('orientation' in patch) for (const s of shots) delete s.orientation;
+    await setState(patch, { animate });
+    if (orbit) orbitTo(orbit.az, orbit.el);
+  } finally {
+    editing = false;
+  }
+  toast('Look applied.');
+  return true;
+}
+
+function applyUrlLook(opts) {
+  const hash = location.hash;
+  if (!hash.startsWith('#look=')) return Promise.resolve(false);
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+  return applyLook(hash, opts);
+}
+
+function shareLook() {
+  const code = lookCode();
+  const embedded = exporter.isEmbedded();
+  const text = embedded ? code : `${location.href.split('#')[0]}#look=${code}`;
+  let copied;
+  try { copied = navigator.clipboard.writeText(text); } catch (e) { copied = Promise.reject(e); }
+  copied.then(
+    () => toast(embedded ? 'Code copied. Paste it into Frame to apply the look.' : 'Link copied. It carries the look, not your screenshot.'),
+    () => showLookModal(text, embedded)
+  );
+}
 
 // ---------------------------------------------------------------------------
 // UI construction
@@ -917,6 +1017,8 @@ function wireControls() {
   el.downloadBtn.addEventListener('click', doDownload);
   el.copyBtn.addEventListener('click', doCopy);
   el.downloadAllBtn.addEventListener('click', doDownloadAll);
+  el.shareBtn.addEventListener('click', shareLook);
+  window.addEventListener('hashchange', () => applyUrlLook());
 }
 
 function resetView() {
@@ -1228,7 +1330,7 @@ window.__frameBooted = true;
 el.stageError.hidden = true;
 document.documentElement.classList.remove('boot-failed');
 
-const ready = stage.nextFrame().then(() => {
+const ready = applyUrlLook({ animate: false }).then(() => stage.nextFrame()).then(() => {
   el.loading.classList.add('done');
   setTimeout(() => el.loading.remove(), 400);
 });
@@ -1321,6 +1423,12 @@ window.__mockup = {
     await stage.nextFrame();
   },
   async clearImage() { await clearImage(false); await stage.nextFrame(); },
+  lookCode: () => lookCode(),
+  async applyLook(codeOrLink) {
+    const applied = await applyLook(codeOrLink, { animate: false });
+    await stage.nextFrame();
+    return applied;
+  },
   renderToDataURL: (w, h) => exporter.renderToDataURL(w, h),
   getState() {
     const { image, ...rest } = state;

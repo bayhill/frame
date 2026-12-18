@@ -6,7 +6,7 @@ Set `FRAME_READY_BUDGET` (seconds, default 5) to give check 1 more time on a slo
 
 | Script | What it does | Run |
 |---|---|---|
-| `b_accept.py` | The acceptance suite, 21 checks. Exits non-zero on a failure. | `npm test` |
+| `b_accept.py` | The acceptance suite, 22 checks. Exits non-zero on a failure. | `npm test` |
 | `b_eval.py` | Opens the page, evaluates JS expressions, optionally screenshots. | `python3 test/b_eval.py --vp 1280x720 --shot x.png 'js...'` |
 | `shoot.py` | Renders every device and view into `test/out`, with a contact sheet. | `npm run shots` |
 | `a/check_a.py` | Device builder checks on `a/preview.html`: screen colour, bounds, UVs, dispose. Prints results. | `python3 test/a/check_a.py` |

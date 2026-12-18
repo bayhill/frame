@@ -159,7 +159,7 @@ const dlReady = (async () => {
   return dlRef;
 })();
 
-function isEmbedded() {
+export function isEmbedded() {
   try { return window.self !== window.top; } catch (e) { return true; }
 }
 
