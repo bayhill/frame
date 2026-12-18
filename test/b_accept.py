@@ -3,7 +3,7 @@ python3 test/b_accept.py [--query debug] [--quick]
 """
 import argparse, base64, io, sys, time
 from playwright.sync_api import sync_playwright
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 from common import READY_BUDGET, launch, new_page, open_app
 
 ap = argparse.ArgumentParser()
@@ -193,15 +193,19 @@ with sync_playwright() as p:
     ev('__mockup.setShadow(true, 1)')
 
     # 12 a dropped screenshot moves to the device it fits, and Undo puts the old one back
-    def add_file(w, h, bars=False):
+    def add_file(w, h, bars=False, corners=0):
         im = Image.new('RGB', (w, h), '#FFFFFF')
         u = w / 100
         if bars:  # a status bar (time left, icons right), then content
             for x0, x1 in [(11, 18), (78, 82), (88, 92)]:
                 im.paste('#000000', (int(x0 * u), int(6.8 * u), int(x1 * u), int(9.6 * u)))
             im.paste('#C8553D', (int(5 * u), int(24 * u), int(95 * u), int(60 * u)))
+        if corners:
+            mask = Image.new('L', (w, h), 0)
+            ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), corners, fill=255)
+            im.putalpha(mask)
         buf = io.BytesIO(); im.save(buf, 'PNG')
-        name = f'{w}x{h}.png'
+        name = f'{w}x{h}{"-round" if corners else ""}.png'
         pg.set_input_files('#fileInput', {'name': name, 'mimeType': 'image/png', 'buffer': buf.getvalue()})
         pg.wait_for_function('n => { const i = __mockup.getState().image; return i && i.name === n; }', arg=name)
         pg.wait_for_timeout(600)
@@ -229,10 +233,12 @@ with sync_playwright() as p:
     offered = ev('__mockup.getState().canCleanBar')
     off = shot(); ev('__mockup.setCleanBar(true)'); on = shot(); ev('__mockup.setCleanBar(false)'); off2 = shot()
     bb = ImageChops.difference(off.convert('RGB'), on.convert('RGB')).getbbox()
+    add_file(1179, 2556, bars=True, corners=14)
+    rounded = ev('__mockup.getState().canCleanBar')
     url = pg.evaluate(f'({FLAT})("#C8553D", 1206, 2622)')
     ev(f'__mockup.loadImageFromURL("{url}")')
-    check('13 clean status bar', offered and off.tobytes() == off2.tobytes() and bool(bb) and bb[3] < 1400 * 0.17
-          and not ev('__mockup.getState().canCleanBar'), (offered, bb))
+    check('13 clean status bar', offered and rounded and off.tobytes() == off2.tobytes() and bool(bb) and bb[3] < 1400 * 0.17
+          and not ev('__mockup.getState().canCleanBar'), (offered, rounded, bb))
 
     # 14 glare mirrors the studio: it moves with the camera, and off is the untouched image
     url = pg.evaluate(f'({FLAT})("#14161B", 1206, 2622)')

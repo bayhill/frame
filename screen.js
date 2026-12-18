@@ -107,7 +107,7 @@ export function findStatusBar(source) {
       let n = 0;
       for (let px = 0; px < w; px++) {
         const i = (y * w + px) * 4;
-        if (off(i) <= 12) continue;
+        if (d[i + 3] < 250 || off(i) <= 12) continue;
         const u = px / w;
         if (u > 0.36 && u < 0.64) return bottom >= 0 && y - bottom > gap ? done() : null;
         n++;
