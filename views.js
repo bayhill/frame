@@ -43,7 +43,7 @@ export const ORBIT_LIMITS = {
 
 // Drop shadow layers. dy, dx and blur are fractions of M = min(frameW, frameH); dx > 0 moves the
 // shadow right, away from the key light (camera left). scale grows the layer about the frame centre.
-// The fit adds room below for dy + 1.3 * blur and half the blur on the other sides (stage.shadowAllowance).
+// The fit adds room on every side for 1.45 * blur, shifted by dy and dx, plus any layer scale (stage.shadowAllowance).
 export const SHADOWS = {
   soft:     [{ dy: 0.006, blur: 0.012, a: 0.22 }, { dy: 0.030, blur: 0.060, a: 0.26 }],
   contact:  [{ dy: 0.003, blur: 0.008, a: 0.28 }, { dy: 0.012, blur: 0.030, a: 0.22 }],

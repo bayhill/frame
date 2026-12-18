@@ -87,7 +87,7 @@ button { cursor: pointer; }
   transition: border-color var(--t), background var(--t);
 }
 .dropzone .dz-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.dropzone:hover, .dropzone.over { border-color: var(--accent); background: var(--accent-weak); }
+.dropzone:hover { border-color: var(--accent); background: var(--accent-weak); }
 .dropzone svg { color: var(--text-2); flex: none; }
 .dropzone strong { font-weight: 600; font-size: 13px; }
 .dropzone .dz-text > span { color: var(--text-2); font-size: 12px; line-height: 1.35; }
@@ -160,7 +160,6 @@ button { cursor: pointer; }
 .swatch[aria-pressed="true"]::after {
   content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid var(--accent);
 }
-.swatch-name { margin-left: 4px; color: var(--text-2); font-size: 12px; }
 .swatches.compact { gap: 8px; flex-wrap: nowrap; }
 .swatches.compact .swatch { width: 20px; height: 20px; }
 .swatches.compact .swatch[aria-pressed="true"]::after { inset: -3.5px; }

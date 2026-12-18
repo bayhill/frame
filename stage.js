@@ -420,7 +420,7 @@ function buildStudio() {
 // Stage
 // ---------------------------------------------------------------------------
 export class Stage {
-  constructor({ stageEl, glCanvas, shadowCanvas, captionCanvas, bgEl, outlineEl, onFree, onOrbitEnd, onContextLost, onContextRestored }) {
+  constructor({ stageEl, glCanvas, shadowCanvas, captionCanvas, bgEl, outlineEl, onFree, onOrbitEnd, onContextLost }) {
     this.stageEl = stageEl;
     this.glCanvas = glCanvas;
     this.shadowCanvas = shadowCanvas;
@@ -430,7 +430,6 @@ export class Stage {
     this.onFree = onFree || (() => {});
     this.onOrbitEnd = onOrbitEnd || (() => {});
     this.onContextLost = onContextLost || (() => {});
-    this.onContextRestored = onContextRestored || (() => {});
     this.frameCount = 0;
     this._waiters = [];
     this._raf = 0;
@@ -522,7 +521,6 @@ export class Stage {
         if (m) (Array.isArray(m) ? m : [m]).forEach((mm) => { if (mm.map) mm.map.needsUpdate = true; mm.needsUpdate = true; });
       });
       this.invalidate();
-      this.onContextRestored();
     });
 
     if (/[?&]debug\b/.test(location.search)) window.__stage = this; // test/r tooling
@@ -681,10 +679,6 @@ export class Stage {
 
   get orbitTweening() {
     return !!(this.tween && (this.tween.keys.includes('az') || this.tween.keys.includes('el')));
-  }
-
-  setFree(on) {
-    this.free = on;
   }
 
   _writeProxy() {

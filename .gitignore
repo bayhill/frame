@@ -1,8 +1,5 @@
 node_modules/
 test/out*/
 test/a/out/
-test/a/best/
-test/a/hi/
 __pycache__/
 .DS_Store
-_to_delete/

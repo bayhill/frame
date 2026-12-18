@@ -158,7 +158,6 @@ const dlReady = (async () => {
   catch (e) { dlRef = null; }
   return dlRef;
 })();
-export function downloadsCapability() { return dlReady; }
 
 function isEmbedded() {
   try { return window.self !== window.top; } catch (e) { return true; }

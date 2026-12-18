@@ -183,7 +183,7 @@ function makeBlackGlass() {
 }
 function makeLensGlass(color = '#06070B') {
   return new THREE.MeshPhysicalMaterial({ color, metalness: 0, roughness: 0.04,
-    clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.4 });
+    clearcoat: 1, clearcoatRoughness: 0.02 });
 }
 function makePureBlack() {
   return new THREE.MeshBasicMaterial({ color: '#000000', toneMapped: false });
@@ -210,8 +210,8 @@ function finish(color, liftTo = 0.46, k = 0.55) {
 function finishMetal(color) {
   return finish(color, 0.5, 0.3);
 }
-function makeMetal(color, roughness, envMapIntensity = 1.0) {
-  return new THREE.MeshPhysicalMaterial({ color: finishMetal(color), metalness: 1, roughness, envMapIntensity });
+function makeMetal(color, roughness) {
+  return new THREE.MeshPhysicalMaterial({ color: finishMetal(color), metalness: 1, roughness });
 }
 function setMetalColor(mat, color) {
   mat.color.copy(finishMetal(color));
@@ -393,9 +393,9 @@ const IPHONE_COLORS = {
 
 function buildIphone(ctx) {
   const W = 71.5, H = 149.6, D = 8.25, R = 12.7, B = 0.9, hz = D / 2;
-  const frame = makeMetal('#B5AFA6', 0.36, 1.0);
-  const ringMetal = makeMetal('#B5AFA6', 0.22, 1.0);
-  const buttonMetal = makeMetal('#B5AFA6', 0.24, 1.0);
+  const frame = makeMetal('#B5AFA6', 0.36);
+  const ringMetal = makeMetal('#B5AFA6', 0.22);
+  const buttonMetal = makeMetal('#B5AFA6', 0.24);
   const back = makeBackGlass('#C6C0B6', 0.58, 0.25);
   const plateau = new THREE.MeshPhysicalMaterial({ color: '#C6C0B6', metalness: 0, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 });
   const antenna = new THREE.MeshStandardMaterial({ color: '#888888', roughness: 0.55, metalness: 0.1 });
@@ -500,8 +500,8 @@ const ANDROID_COLORS = {
 
 function buildAndroid(ctx) {
   const W = 70.0, H = 147.7, D = 7.8, R = 9.0, B = 1.0, hz = D / 2;
-  const frame = makeMetal('#3A3B3E', 0.30, 1.0);
-  const ringMetal = makeMetal('#3A3B3E', 0.22, 1.0);
+  const frame = makeMetal('#3A3B3E', 0.30);
+  const ringMetal = makeMetal('#3A3B3E', 0.22);
   const back = makeBackGlass('#2B2C2F', 0.50, 0.35);
   const antenna = new THREE.MeshStandardMaterial({ color: '#555555', roughness: 0.55, metalness: 0.1 });
   const blackGlass = makeBlackGlass();
@@ -530,7 +530,7 @@ function buildAndroid(ctx) {
   const fr = new THREE.RingGeometry(1.8, 2.05, 40); fr.rotateY(PI);
   ctx.add(fr, makeLensGlass('#2A2A2C')).position.set(9.5, 56.0, -hz - 0.035);
 
-  const btnMetal = makeMetal('#3A3B3E', 0.24, 1.0);
+  const btnMetal = makeMetal('#3A3B3E', 0.24);
   const btn = (len, y) => ctx.add(new RoundedBoxGeometry(1.0, len, 2.6, 3, 0.25), btnMetal, ctx.inner, 'button').position.set(W / 2 - 0.15, y, 0);
   btn(20, 30); btn(10, 8);
 
@@ -563,9 +563,9 @@ const IPAD_COLORS = { 'space-black': '#2E2E30', silver: '#DADBDD' };
 
 function buildIpad(ctx) {
   const W = 177.5, H = 249.7, D = 5.3, R = 12.0, B = 0.6, hz = D / 2;
-  const alu = makeMetal('#DADBDD', 0.42, 0.9);
-  const plateauMat = makeMetal('#DADBDD', 0.30, 0.9);
-  const ringMetal = makeMetal('#DADBDD', 0.22, 0.9);
+  const alu = makeMetal('#DADBDD', 0.42);
+  const plateauMat = makeMetal('#DADBDD', 0.30);
+  const ringMetal = makeMetal('#DADBDD', 0.22);
   const blackGlass = makeBlackGlass();
   const lm = lensMaterials();
   const hole = makeBasic('#0A0A0A');
@@ -591,7 +591,7 @@ function buildIpad(ctx) {
   { const [x, y] = P(3.5, -4.0); addBackDisc(ctx, 2.6, lm.glass, x, y, pz - 0.02); addBackDisc(ctx, 1.1, lm.inner, x, y, pz - 0.04); }
 
   // Buttons
-  const btnMetal = makeMetal('#DADBDD', 0.24, 0.9);
+  const btnMetal = makeMetal('#DADBDD', 0.24);
   ctx.add(new RoundedBoxGeometry(11, 0.9, 2.2, 3, 0.25), btnMetal, ctx.inner, 'button').position.set(68, H / 2 - 0.1, 0);
   for (const y of [102, 91]) ctx.add(new RoundedBoxGeometry(0.9, 9, 2.2, 3, 0.25), btnMetal, ctx.inner, 'button').position.set(W / 2 - 0.1, y, 0);
 
@@ -641,9 +641,9 @@ function buildMacbook(ctx) {
   const BW = 312.6, BD = 221.2, BT = 11.5;
   const hinge = -BD / 2;     // z of hinge edge
   const fromHinge = d => hinge + d;
-  const alu = makeMetal('#2B2C2E', 0.42, 0.8);
-  const lidAlu = makeMetal('#2B2C2E', 0.42, 0.8);
-  const trackpad = makeMetal('#2B2C2E', 0.33, 0.8);
+  const alu = makeMetal('#2B2C2E', 0.42);
+  const lidAlu = makeMetal('#2B2C2E', 0.42);
+  const trackpad = makeMetal('#2B2C2E', 0.33);
   const groove = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: 0.7, metalness: 0.3 });
   const scoop = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: 0.6, metalness: 0.6 });
   const well = new THREE.MeshStandardMaterial({ color: '#0A0A0B', roughness: 0.85 });
